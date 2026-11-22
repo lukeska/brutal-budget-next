@@ -1,8 +1,9 @@
 import { CURRENCY_CODES, type CurrencyCode } from "@shared/money";
 import { useEffect, useId, useRef } from "react";
-import { fieldClass } from "../components/ui/input";
-import { Label } from "../components/ui/label";
-import { cn } from "../lib/cn";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { cn } from "@/lib/utils";
 
 type AmountFieldProps = {
   label: string;
@@ -40,10 +41,12 @@ export function AmountField({
   }, [autoFocus]);
 
   return (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={id}>{label}</Label>
-      <div className="flex items-end gap-3">
-        <input
+    <Field data-invalid={error ? true : undefined} className="gap-2">
+      <FieldLabel htmlFor={id} className={cn(large && "text-muted-foreground")}>
+        {label}
+      </FieldLabel>
+      <div className="flex items-center gap-2">
+        <Input
           ref={ref}
           id={id}
           data-autofocus={autoFocus ? "" : undefined}
@@ -54,35 +57,36 @@ export function AmountField({
           onChange={(e) => onChange(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={cn(error && errorId, hint && hintId) || undefined}
-          className={cn(fieldClass, "font-numbers", large && "text-4xl")}
+          className={cn(
+            "font-numbers",
+            large &&
+              "h-20 rounded-3xl px-5 text-4xl font-semibold tracking-tight md:h-20 md:text-4xl placeholder:text-muted-foreground/50",
+          )}
         />
         {onCurrencyChange ? (
-          <select
+          <NativeSelect
             aria-label={`${label} currency`}
             value={currency}
             onChange={(e) => onCurrencyChange(e.target.value as CurrencyCode)}
-            className={cn(fieldClass, "w-24 shrink-0 font-numbers")}
+            className={cn(
+              "w-28 shrink-0 font-numbers",
+              large && "[&_select]:h-20 [&_select]:rounded-3xl [&_select]:text-base md:[&_select]:h-20",
+            )}
           >
             {CURRENCY_CODES.map((code) => (
               <option key={code} value={code}>
                 {code}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         ) : (
-          <span className="shrink-0 pb-2 font-numbers text-muted">{currency}</span>
+          <span className="shrink-0 rounded-4xl bg-muted px-3 py-1.5 font-numbers text-sm text-muted-foreground">
+            {currency}
+          </span>
         )}
       </div>
-      {hint && (
-        <p id={hintId} className="text-sm text-muted">
-          {hint}
-        </p>
-      )}
-      {error && (
-        <p id={errorId} className="text-sm text-negative">
-          {error}
-        </p>
-      )}
-    </div>
+      {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+    </Field>
   );
 }

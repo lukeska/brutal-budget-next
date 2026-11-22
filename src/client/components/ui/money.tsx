@@ -19,7 +19,7 @@ export function Money({ minor, currency, signed = false, className }: MoneyProps
       className={cn(
         "font-numbers whitespace-nowrap",
         signed && minor > 0 && "text-positive",
-        signed && minor < 0 && "text-negative",
+        signed && minor < 0 && "text-destructive",
         className,
       )}
     >

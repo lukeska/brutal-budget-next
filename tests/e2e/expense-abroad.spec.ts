@@ -40,7 +40,7 @@ test("an expense paid in yen on the euro card books what the bank charged", asyn
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: /^(\+ Add|Add entry)$/ }).click();
+  await page.getByRole("button", { name: /^(Add|Add entry)$/ }).click();
   const drawer = page.getByRole("dialog", { name: "New expense" });
   await expect(drawer).toBeVisible();
 

@@ -26,9 +26,9 @@ export function NavLinks({ className, linkClassName, onNavigate }: NavLinksProps
             activeOptions={{ exact: item.to === "/" }}
             onClick={onNavigate}
             className={cn(
-              "flex min-h-11 items-center text-muted transition-colors hover:text-fg",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg",
-              "aria-[current=page]:text-fg aria-[current=page]:underline aria-[current=page]:decoration-1 aria-[current=page]:underline-offset-8",
+              "flex min-h-11 items-center rounded-4xl font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:min-h-9",
+              "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "aria-[current=page]:bg-secondary aria-[current=page]:text-secondary-foreground",
               linkClassName,
             )}
           >

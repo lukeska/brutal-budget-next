@@ -37,8 +37,8 @@ export function ColourPicker({ value, onChange, label = "Colour", className }: C
           key={hex}
           title={title}
           className={cn(
-            "relative aspect-square min-h-7 cursor-pointer outline-offset-2",
-            "has-checked:outline-2 has-checked:outline-fg has-focus-visible:outline-2 has-focus-visible:outline-fg",
+            "relative aspect-square min-h-7 cursor-pointer rounded-full shadow-xs ring-offset-2 ring-offset-background transition-transform hover:scale-110",
+            "has-checked:scale-110 has-checked:ring-2 has-checked:ring-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
           )}
           style={{ backgroundColor: hex }}
         >

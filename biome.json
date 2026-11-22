@@ -39,6 +39,18 @@
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/client/components/ui/**"],
+      "linter": {
+        "rules": {
+          "security": { "noDangerouslySetInnerHtml": "off" },
+          "suspicious": { "noArrayIndexKey": "off", "noDoubleEquals": "off" },
+          "a11y": { "useSemanticElements": "off" }
+        }
+      }
+    }
+  ],
   "css": {
     "parser": {
       "tailwindDirectives": true

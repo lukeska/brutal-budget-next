@@ -1,13 +1,33 @@
 import { type CurrencyCode, formatMinor } from "@shared/money";
 import type { MonthCategory, MonthEntry, MonthResponse } from "@shared/schemas/month";
-import { IconChevronDown, IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import {
+  type Icon,
+  IconArrowDownRight,
+  IconArrowUpRight,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClockHour4,
+  IconScale,
+} from "@tabler/icons-react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CategoryIcon, ColourDot, iconComponent } from "../components/CategoryIcon";
+import { EmptyState } from "@/components/EmptyState";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { CategoryIcon, iconComponent } from "../components/CategoryIcon";
 import { EntryRow } from "../components/EntryRow";
 import { Button } from "../components/ui/button";
-import { Empty } from "../components/ui/empty";
 import { Money } from "../components/ui/money";
 import { Page } from "../components/ui/page";
 import { openCreate } from "../drawer/store";
@@ -30,6 +50,9 @@ export const Route = createFileRoute("/")({
 });
 
 const STRIPE_RADIUS = 12;
+
+/** Used when a category has no colour of its own. */
+const FALLBACK_COLOUR = "var(--muted-foreground)";
 
 function shortMonthLabel(month: string): string {
   return formatIsoDate(`${month}-01`, { month: "short", year: "numeric" });
@@ -93,26 +116,21 @@ function MonthPicker({
   return (
     <div
       ref={ref}
-      className="absolute top-full left-1/2 z-20 mt-2 w-64 -translate-x-1/2 rounded-lg border border-rule bg-bg p-3 shadow-lg"
+      className="absolute top-full left-1/2 z-20 mt-2 w-72 -translate-x-1/2 rounded-2xl bg-popover p-3 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
     >
       <div className="mb-2 flex items-center justify-between">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           aria-label="Previous year"
           onClick={() => setYear((y) => y - 1)}
-          className="rounded p-1 hover:bg-surface"
         >
-          <IconChevronLeft aria-hidden size={16} />
-        </button>
-        <span className="text-sm font-medium">{year}</span>
-        <button
-          type="button"
-          aria-label="Next year"
-          onClick={() => setYear((y) => y + 1)}
-          className="rounded p-1 hover:bg-surface"
-        >
-          <IconChevronRight aria-hidden size={16} />
-        </button>
+          <IconChevronLeft aria-hidden />
+        </Button>
+        <span className="font-heading text-sm font-semibold">{year}</span>
+        <Button variant="ghost" size="icon-sm" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
+          <IconChevronRight aria-hidden />
+        </Button>
       </div>
       <div className="grid grid-cols-4 gap-1">
         {MONTH_NAMES.map((name, i) => {
@@ -127,8 +145,8 @@ function MonthPicker({
                 onClose();
               }}
               className={cn(
-                "rounded-md px-2 py-1.5 text-sm transition-colors",
-                active ? "bg-fg text-bg font-medium" : "hover:bg-surface",
+                "h-10 rounded-xl px-2 text-sm transition-colors md:h-9",
+                active ? "bg-primary font-medium text-primary-foreground shadow-sm" : "hover:bg-muted",
               )}
             >
               {name}
@@ -208,18 +226,19 @@ function MonthStripe({
   return (
     <div className="relative" role="tablist" aria-label="Month">
       {/* Left arrow — desktop only */}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         aria-label="Scroll left"
         onClick={() => scroll(-1)}
-        className="absolute top-0 bottom-0 -left-5 z-10 hidden w-9 items-center justify-center md:flex"
+        className="absolute top-1/2 -left-3 z-10 hidden -translate-y-1/2 rounded-full text-muted-foreground md:inline-flex"
       >
-        <IconChevronLeft aria-hidden size={20} className="text-muted" />
-      </button>
+        <IconChevronLeft aria-hidden />
+      </Button>
 
       <div
         ref={scrollRef}
-        className="flex gap-2 overflow-x-auto scroll-smooth scrollbar-none md:mx-4"
+        className="flex gap-2 overflow-x-auto scroll-smooth p-1 scrollbar-none md:mx-6"
         style={{ scrollSnapType: "x mandatory" }}
       >
         {months.map((m) => {
@@ -236,14 +255,21 @@ function MonthStripe({
                 else onSelect(m);
               }}
               className={cn(
-                "flex shrink-0 snap-start flex-col items-center rounded-lg border px-4 py-2 text-center transition-colors",
-                active ? "border-fg bg-fg text-bg" : "border-rule bg-surface text-fg hover:border-fg",
+                "flex shrink-0 snap-start flex-col items-center gap-0.5 rounded-2xl px-4 py-2.5 text-center transition-all",
+                active
+                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/25"
+                  : "bg-card text-foreground ring-1 ring-foreground/10 hover:bg-accent hover:ring-primary/40",
               )}
-              style={{ minWidth: "6rem" }}
+              style={{ minWidth: "6.5rem" }}
             >
-              <span className="text-sm font-medium">{shortMonthLabel(m)}</span>
-              <span className={cn("font-numbers text-xs", active ? "text-bg/70" : "text-muted")}>
-                {data ? formatMinor(amount, data.baseCurrency as CurrencyCode) : "\u00A0"}
+              <span className="text-sm font-semibold">{shortMonthLabel(m)}</span>
+              <span
+                className={cn(
+                  "font-numbers text-xs",
+                  active ? "text-primary-foreground/75" : "text-muted-foreground",
+                )}
+              >
+                {data ? formatMinor(amount, data.baseCurrency as CurrencyCode) : " "}
               </span>
             </button>
           );
@@ -251,14 +277,15 @@ function MonthStripe({
       </div>
 
       {/* Right arrow — desktop only */}
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         aria-label="Scroll right"
         onClick={() => scroll(1)}
-        className="absolute top-0 bottom-0 -right-5 z-10 hidden w-9 items-center justify-center md:flex"
+        className="absolute top-1/2 -right-3 z-10 hidden -translate-y-1/2 rounded-full text-muted-foreground md:inline-flex"
       >
-        <IconChevronRight aria-hidden size={20} className="text-muted" />
-      </button>
+        <IconChevronRight aria-hidden />
+      </Button>
 
       {pickerOpen && (
         <MonthPicker selected={selected} onSelect={onSelect} onClose={() => setPickerOpen(false)} />
@@ -298,13 +325,32 @@ export function MonthPage() {
   return (
     <Page stepper={stepper} actions={actions}>
       {isPending ? (
-        <p className="text-muted">Loading…</p>
+        <MonthSkeleton />
       ) : isError || !data ? (
-        <p className="text-negative">Couldn't load this month.</p>
+        <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          Couldn't load this month.
+        </p>
       ) : (
         <MonthBody data={data} display={display} kindFilter={kindFilter} onKindChange={setKindFilter} />
       )}
     </Page>
+  );
+}
+
+function MonthSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true">
+      <span className="sr-only">Loading…</span>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <Skeleton className="h-28 rounded-2xl" />
+        <Skeleton className="h-28 rounded-2xl" />
+        <Skeleton className="col-span-2 h-16 rounded-2xl md:col-span-1 md:h-28" />
+      </div>
+      <div className="grid gap-6 md:grid-cols-2">
+        <Skeleton className="aspect-square w-full rounded-2xl" />
+        <Skeleton className="h-64 rounded-2xl" />
+      </div>
+    </div>
   );
 }
 
@@ -346,16 +392,20 @@ function getIconMarkup(name: string): string {
 
 const easeOut3 = (t: number) => 1 - (1 - t) ** 3;
 const prefersReduced =
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  typeof window !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function DonutChart({
   categories,
   totalMinor,
   display,
+  title,
 }: {
   categories: MonthCategory[];
   totalMinor: number;
   display: DisplayCurrency;
+  title: string;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
@@ -410,10 +460,11 @@ function DonutChart({
     const iconGs: SVGGElement[] = [];
 
     for (let i = 0; i < N; i++) {
-      const c = categories[i]!.colour || "#888";
+      // Set through `style` so a theme variable works as the fallback colour.
+      const c = categories[i]!.colour || FALLBACK_COLOUR;
       const p = document.createElementNS(ns, "path");
-      p.setAttribute("fill", c);
-      p.setAttribute("stroke", c);
+      p.style.fill = c;
+      p.style.stroke = c;
       p.setAttribute("stroke-width", String(RND));
       p.setAttribute("stroke-linejoin", "round");
       p.style.cursor = "pointer";
@@ -515,7 +566,7 @@ function DonutChart({
             display.currency,
           );
         } else {
-          labelRef.current.textContent = "";
+          labelRef.current.textContent = title;
           labelRef.current.style.color = "";
           amountRef.current.textContent = formatMinor(
             Math.round(display.convert(tot * intro)),
@@ -529,27 +580,32 @@ function DonutChart({
 
     rafRef.current = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafRef.current);
-  }, [categories, N, targets, display]);
+  }, [categories, N, targets, display, title]);
 
   if (N === 0 || totalMinor === 0) return null;
 
   return (
-    <div className="flex justify-center">
-      <div className="relative" style={{ width: "min(100%, 340px)", aspectRatio: "1" }}>
-        <svg
-          ref={svgRef}
-          viewBox="0 0 400 400"
-          className="absolute inset-0 h-full w-full overflow-visible"
-          style={{ touchAction: "manipulation" }}
-          role="img"
-          aria-label="Category breakdown"
-        />
-        <div className="pointer-events-none absolute inset-0 grid place-content-center text-center">
-          <div ref={labelRef} className="text-sm font-semibold transition-colors" />
-          <div ref={amountRef} className="font-numbers text-2xl font-semibold tracking-tight md:text-3xl" />
+    <Card className="justify-center bg-linear-to-br from-card to-primary/5">
+      <CardContent className="flex justify-center px-4">
+        <div className="relative" style={{ width: "min(100%, 340px)", aspectRatio: "1" }}>
+          <svg
+            ref={svgRef}
+            viewBox="0 0 400 400"
+            className="absolute inset-0 h-full w-full overflow-visible"
+            style={{ touchAction: "manipulation" }}
+            role="img"
+            aria-label="Category breakdown"
+          />
+          <div className="pointer-events-none absolute inset-0 grid place-content-center text-center">
+            <div
+              ref={labelRef}
+              className="text-xs font-semibold tracking-wide text-muted-foreground uppercase transition-colors"
+            />
+            <div ref={amountRef} className="font-numbers text-2xl font-bold tracking-tight md:text-3xl" />
+          </div>
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -568,6 +624,8 @@ function MonthBody({
   const expenseCats = data.categories.filter((c) => c.type === "expense");
   const incomeCats = data.categories.filter((c) => c.type === "income");
   const filteredCats = filter === "expense" ? expenseCats : incomeCats;
+  const filterTitle = filter === "expense" ? "Expenses" : "Income";
+  const filterTotal = filter === "expense" ? totals.expenseMinor : totals.incomeMinor;
 
   const filteredEntries = useMemo(
     () => data.entries.filter((e) => e.kind === filter),
@@ -576,115 +634,129 @@ function MonthBody({
   const days = useMemo(() => groupByDay(filteredEntries), [filteredEntries]);
 
   const remove = useDeleteEntry();
+  const hasEntries = data.entries.length > 0;
+  const showBreakdown = hasEntries && filteredCats.length > 0;
 
   return (
-    <div className="flex flex-col gap-10">
-      <section aria-label="Totals">
-        <div className="grid grid-cols-2 gap-4">
-          <TotalToggle
-            label="Expenses"
-            minor={display.convert(totals.expenseMinor)}
-            currency={display.currency}
-            active={filter === "expense"}
-            onClick={() => setFilter("expense")}
-          />
-          <TotalToggle
-            label="Income"
-            minor={display.convert(totals.incomeMinor)}
-            currency={display.currency}
-            active={filter === "income"}
-            onClick={() => setFilter("income")}
-          />
-        </div>
+    <div className="flex flex-col gap-6 md:gap-8">
+      <section aria-label="Totals" className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+        <TotalToggle
+          label="Expenses"
+          minor={display.convert(totals.expenseMinor)}
+          currency={display.currency}
+          active={filter === "expense"}
+          onClick={() => setFilter("expense")}
+          tone="destructive"
+          icon={IconArrowDownRight}
+        />
+        <TotalToggle
+          label="Income"
+          minor={display.convert(totals.incomeMinor)}
+          currency={display.currency}
+          active={filter === "income"}
+          onClick={() => setFilter("income")}
+          tone="positive"
+          icon={IconArrowUpRight}
+        />
         <div
-          className="mt-3 flex items-baseline justify-between border-t border-rule pt-2"
+          className="col-span-2 flex items-center gap-3 rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10 md:col-span-1 md:flex-col md:items-start md:justify-between md:py-4"
           data-testid="total-net"
         >
-          <span className="text-sm text-muted">Net</span>
+          <span className="flex flex-1 items-center gap-2 text-sm font-medium text-muted-foreground">
+            <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <IconScale aria-hidden size={18} />
+            </span>
+            Net
+          </span>
           <Money
             minor={display.convert(totals.netMinor)}
             currency={display.currency}
             signed
-            className="text-sm"
+            className="text-xl font-semibold tracking-tight md:text-3xl"
           />
         </div>
       </section>
 
-      {filteredCats.length > 0 && (
-        <DonutChart
-          categories={filteredCats}
-          totalMinor={filter === "expense" ? totals.expenseMinor : totals.incomeMinor}
-          display={display}
-        />
-      )}
-
       {data.waitingCount > 0 && (
-        <p className="text-sm text-muted">
+        <p className="flex items-center gap-2 self-start rounded-full bg-chart-4/15 px-3 py-1.5 text-sm text-foreground">
+          <IconClockHour4 aria-hidden size={16} className="text-chart-4" />
           {data.waitingCount === 1 ? "1 entry" : `${data.waitingCount} entries`} waiting for a rate
         </p>
       )}
 
-      {data.entries.length === 0 ? (
-        <Empty
+      {(filteredCats.length > 0 || showBreakdown) && (
+        <div className="grid items-start gap-6 md:grid-cols-2">
+          {filteredCats.length > 0 && (
+            <DonutChart
+              categories={filteredCats}
+              totalMinor={filterTotal}
+              display={display}
+              title={filterTitle}
+            />
+          )}
+          {showBreakdown && (
+            <Breakdown
+              title={filterTitle}
+              categories={filteredCats}
+              totalMinor={filterTotal}
+              display={display}
+            />
+          )}
+        </div>
+      )}
+
+      {!hasEntries ? (
+        <EmptyState
           title="Nothing logged this month"
           action={
             <div className="flex flex-wrap items-center gap-4">
               <Button onClick={() => openCreate("expense")}>Add your first expense</Button>
-              <Link to="/import" className="text-sm underline underline-offset-4">
-                or import a CSV
-              </Link>
+              <Button variant="link" asChild>
+                <Link to="/import">or import a CSV</Link>
+              </Button>
             </div>
           }
         />
+      ) : filteredEntries.length > 0 ? (
+        <section aria-label="Entries" className="flex flex-col gap-4">
+          {days.map((day) => (
+            <Card key={day.date} className="gap-0 py-0">
+              <h3 className="flex items-center justify-between gap-3 border-b bg-muted/50 px-4 py-2.5 text-sm font-semibold">
+                <span>{dayLabel(day.date)}</span>
+                <Money
+                  minor={display.convert(day.netMinor)}
+                  currency={display.currency}
+                  signed
+                  className="text-sm font-medium"
+                />
+              </h3>
+              <ul className="divide-y">
+                {day.entries.map((entry) => (
+                  <EntryRow key={entry.id} entry={entry} onDelete={remove.mutateAsync} />
+                ))}
+              </ul>
+            </Card>
+          ))}
+        </section>
       ) : (
-        <>
-          {filter === "expense" && expenseCats.length > 0 && (
-            <Breakdown
-              title="Expenses"
-              categories={expenseCats}
-              totalMinor={totals.expenseMinor}
-              display={display}
-            />
-          )}
-          {filter === "income" && incomeCats.length > 0 && (
-            <Breakdown
-              title="Income"
-              categories={incomeCats}
-              totalMinor={totals.incomeMinor}
-              display={display}
-            />
-          )}
-          {filteredEntries.length > 0 ? (
-            <section aria-label="Entries" className="flex flex-col gap-6">
-              {days.map((day) => (
-                <div key={day.date}>
-                  <h3 className="flex items-baseline justify-between border-b border-fg pb-1 text-sm font-medium">
-                    <span>{dayLabel(day.date)}</span>
-                    <Money
-                      minor={display.convert(day.netMinor)}
-                      currency={display.currency}
-                      signed
-                      className="text-muted"
-                    />
-                  </h3>
-                  <ul>
-                    {day.entries.map((entry) => (
-                      <EntryRow key={entry.id} entry={entry} onDelete={remove.mutateAsync} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </section>
-          ) : (
-            <p className="text-sm text-muted">
-              No {filter === "expense" ? "expenses" : "income"} this month.
-            </p>
-          )}
-        </>
+        <p className="rounded-2xl bg-muted/60 px-4 py-6 text-center text-sm text-muted-foreground">
+          No {filter === "expense" ? "expenses" : "income"} this month.
+        </p>
       )}
     </div>
   );
 }
+
+const TONES = {
+  destructive: {
+    tile: "bg-destructive/10 text-destructive",
+    active: "bg-destructive/5 ring-2 ring-destructive/60",
+  },
+  positive: {
+    tile: "bg-positive/10 text-positive",
+    active: "bg-positive/5 ring-2 ring-positive/60",
+  },
+} as const;
 
 function TotalToggle({
   label,
@@ -692,12 +764,16 @@ function TotalToggle({
   currency,
   active,
   onClick,
+  tone,
+  icon: Glyph,
 }: {
   label: string;
   minor: number;
   currency: CurrencyCode;
   active: boolean;
   onClick: () => void;
+  tone: keyof typeof TONES;
+  icon: Icon;
 }) {
   return (
     <button
@@ -705,19 +781,46 @@ function TotalToggle({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex flex-col gap-1 rounded-lg border px-4 pt-3 pb-4 text-left transition-colors",
-        active ? "border-fg bg-fg text-bg" : "border-rule bg-surface text-fg hover:border-fg",
+        "flex flex-col gap-3 rounded-2xl px-4 pt-3.5 pb-4 text-left transition-all",
+        "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        active
+          ? TONES[tone].active
+          : "bg-card ring-1 ring-foreground/10 hover:bg-accent/60 hover:ring-foreground/20",
       )}
       data-testid={`total-${label.toLowerCase()}`}
     >
-      <span className={cn("text-sm", active ? "text-bg/70" : "text-muted")}>{label}</span>
-      <Money minor={minor} currency={currency} className="text-2xl md:text-3xl" />
+      <span className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+        <span className={cn("inline-flex size-8 items-center justify-center rounded-full", TONES[tone].tile)}>
+          <Glyph aria-hidden size={18} />
+        </span>
+        {label}
+      </span>
+      <Money
+        minor={tone === "destructive" ? -minor : minor}
+        currency={currency}
+        signed
+        className="text-xl font-semibold tracking-tight md:text-3xl"
+      />
     </button>
   );
 }
 
 function percent(part: number, whole: number): string {
   return whole > 0 ? `${Math.round((part / whole) * 100)}%` : "";
+}
+
+function share(part: number, whole: number): number {
+  return whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0;
+}
+
+/** A thin bar showing a share of the total, filled with the category colour. */
+function ShareBar({ value, colour }: { value: number; colour: string | null | undefined }) {
+  const style: CSSProperties = { width: `${value}%`, backgroundColor: colour || FALLBACK_COLOUR };
+  return (
+    <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <span className="block h-full rounded-full transition-[width] duration-500" style={style} />
+    </span>
+  );
 }
 
 function Breakdown({
@@ -742,78 +845,94 @@ function Breakdown({
 
   return (
     <section aria-label={`${title} by category`}>
-      <h2 className="border-b border-fg pb-1 text-sm font-medium">{title}</h2>
-      <ul>
-        {categories.map((cat) => {
-          const expandable = cat.children.length > 0;
-          const expanded = open.has(cat.id);
-          const line = (
-            <>
-              <ColourDot colour={cat.colour} />
-              <CategoryIcon icon={cat.icon} colour={cat.colour} variant="plain" size="sm" />
-              <span className="flex-1 truncate">{cat.name}</span>
-              <span className="w-12 text-right font-numbers text-sm text-muted">
-                {percent(cat.totalMinor, totalMinor)}
-              </span>
-              <Money
-                minor={display.convert(cat.totalMinor)}
-                currency={display.currency}
-                className="w-28 text-right"
-              />
-              {expandable ? (
-                <IconChevronDown
-                  aria-hidden
-                  size={16}
-                  className={cn("shrink-0 transition-transform", expanded && "rotate-180")}
+      <Card className="gap-3 pb-2">
+        <CardHeader>
+          <CardTitle>
+            <h2>{title}</h2>
+          </CardTitle>
+          <CardDescription>
+            By category · <Money minor={display.convert(totalMinor)} currency={display.currency} />
+          </CardDescription>
+        </CardHeader>
+        <ul className="flex flex-col px-2">
+          {categories.map((cat) => {
+            const expandable = cat.children.length > 0;
+            const expanded = open.has(cat.id);
+            const line = (
+              <>
+                <CategoryIcon icon={cat.icon} colour={cat.colour} />
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-medium">{cat.name}</span>
+                    <span className="shrink-0 font-numbers text-xs text-muted-foreground">
+                      {percent(cat.totalMinor, totalMinor)}
+                    </span>
+                  </span>
+                  <ShareBar value={share(cat.totalMinor, totalMinor)} colour={cat.colour} />
+                </span>
+                <Money
+                  minor={display.convert(cat.totalMinor)}
+                  currency={display.currency}
+                  className="w-24 text-right font-medium md:w-28"
                 />
-              ) : (
-                <span className="w-4 shrink-0" />
-              )}
-            </>
-          );
-          return (
-            <li key={cat.id} className="border-b border-rule">
-              {expandable ? (
-                <button
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => toggle(cat.id)}
-                  className="flex w-full items-center gap-3 py-3 text-left"
-                >
-                  {line}
-                </button>
-              ) : (
-                <div className="flex items-center gap-3 py-3">{line}</div>
-              )}
-              {expandable && expanded && (
-                <ul className="pb-2 pl-6">
-                  {cat.children.map((sub) => (
-                    <SubLine
-                      key={sub.id}
-                      name={sub.name}
-                      icon={sub.icon}
-                      colour={sub.colour}
-                      minor={sub.totalMinor}
-                      parentMinor={cat.totalMinor}
-                      display={display}
-                    />
-                  ))}
-                  {cat.ownMinor !== 0 && (
-                    <SubLine
-                      name={`On ${cat.name} itself`}
-                      icon={cat.icon}
-                      colour={cat.colour}
-                      minor={cat.ownMinor}
-                      parentMinor={cat.totalMinor}
-                      display={display}
-                    />
-                  )}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {expandable ? (
+                  <IconChevronDown
+                    aria-hidden
+                    size={16}
+                    className={cn(
+                      "shrink-0 text-muted-foreground transition-transform",
+                      expanded && "rotate-180",
+                    )}
+                  />
+                ) : (
+                  <span className="w-4 shrink-0" />
+                )}
+              </>
+            );
+            return (
+              <li key={cat.id}>
+                {expandable ? (
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => toggle(cat.id)}
+                    className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-muted/60"
+                  >
+                    {line}
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-3 px-2 py-2.5">{line}</div>
+                )}
+                {expandable && expanded && (
+                  <ul className="mx-2 mb-2 ml-8 flex flex-col rounded-xl bg-muted/40 px-2 py-1">
+                    {cat.children.map((sub) => (
+                      <SubLine
+                        key={sub.id}
+                        name={sub.name}
+                        icon={sub.icon}
+                        colour={sub.colour}
+                        minor={sub.totalMinor}
+                        parentMinor={cat.totalMinor}
+                        display={display}
+                      />
+                    ))}
+                    {cat.ownMinor !== 0 && (
+                      <SubLine
+                        name={`On ${cat.name} itself`}
+                        icon={cat.icon}
+                        colour={cat.colour}
+                        minor={cat.ownMinor}
+                        parentMinor={cat.totalMinor}
+                        display={display}
+                      />
+                    )}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
     </section>
   );
 }
@@ -835,10 +954,12 @@ function SubLine({
 }) {
   return (
     <li className="flex items-center gap-3 py-1.5 text-sm">
-      <CategoryIcon icon={icon} colour={colour} variant="plain" size="sm" />
-      <span className="flex-1 truncate text-muted">{name}</span>
-      <span className="w-12 text-right font-numbers text-muted">{percent(minor, parentMinor)}</span>
-      <Money minor={display.convert(minor)} currency={display.currency} className="w-28 text-right" />
+      <CategoryIcon icon={icon} colour={colour} size="sm" />
+      <span className="flex-1 truncate text-muted-foreground">{name}</span>
+      <span className="w-10 text-right font-numbers text-xs text-muted-foreground">
+        {percent(minor, parentMinor)}
+      </span>
+      <Money minor={display.convert(minor)} currency={display.currency} className="w-24 text-right md:w-28" />
       <span className="w-4 shrink-0" />
     </li>
   );

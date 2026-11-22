@@ -1,7 +1,13 @@
 import type { SaltResponse } from "@shared/auth";
+import { IconAlertCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
+import { Brand } from "@/components/layout/Brand";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { deriveKey } from "../features/auth/derive-key";
 import { meQueryKey } from "../features/auth/use-me";
 import { ApiError, api } from "../lib/api";
@@ -26,6 +32,7 @@ function LoginPage() {
   const { next } = Route.useSearch();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const id = useId();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,44 +57,58 @@ function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6">
-      <h1 className="font-numbers text-4xl font-semibold tracking-tight">Brutal Budget</h1>
-      <form className="mt-10 flex flex-col gap-5" onSubmit={onSubmit}>
-        <label className="flex flex-col gap-1 text-sm text-muted">
-          Email
-          <input
-            className="border-b border-rule bg-transparent py-2 text-lg text-fg outline-none focus:border-fg"
-            type="email"
-            autoComplete="username"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-muted">
-          Password
-          <input
-            className="border-b border-rule bg-transparent py-2 text-lg text-fg outline-none focus:border-fg"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p role="alert" className="text-sm text-negative">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={busy}
-          className="mt-4 bg-fg py-3 text-base font-medium text-bg disabled:opacity-50"
-        >
-          {busy ? "Logging in…" : "Log in"}
-        </button>
-      </form>
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-muted/40 px-4 py-10">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <h1 className="flex justify-center">
+          <Brand />
+        </h1>
+        <Card>
+          <CardHeader className="text-center">
+            <CardTitle className="text-xl">Welcome back</CardTitle>
+            <CardDescription>Log in to your household's budget.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={onSubmit}>
+              <FieldGroup className="gap-5">
+                <Field className="gap-2">
+                  <FieldLabel htmlFor={`${id}-email`}>Email</FieldLabel>
+                  <Input
+                    id={`${id}-email`}
+                    type="email"
+                    autoComplete="username"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </Field>
+                <Field className="gap-2">
+                  <FieldLabel htmlFor={`${id}-password`}>Password</FieldLabel>
+                  <Input
+                    id={`${id}-password`}
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </Field>
+                {error && (
+                  <p
+                    role="alert"
+                    className="flex items-start gap-2 rounded-2xl bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                  >
+                    <IconAlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" size="lg" className="w-full text-base" disabled={busy}>
+                  {busy ? "Logging in…" : "Log in"}
+                </Button>
+              </FieldGroup>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
     </main>
   );
 }

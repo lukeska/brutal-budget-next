@@ -111,14 +111,14 @@ describe("responsive navigation", () => {
     expect(screen.queryByRole("navigation", { name: /main/i })).not.toBeInTheDocument();
   });
 
-  it("shows the top bar with every section and '+ Add' at desktop width", async () => {
+  it("shows the top bar with every section and 'Add' at desktop width", async () => {
     mockViewport({ width: 1280 });
     renderInRouter(Layout);
     const nav = await screen.findByRole("navigation", { name: /main/i });
     for (const name of ["Month", "Accounts", "Statistics", "Categories", "Projects", "Settings"]) {
       expect(nav).toContainElement(screen.getByRole("link", { name }));
     }
-    expect(screen.getByRole("button", { name: "+ Add" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /open menu/i })).not.toBeInTheDocument();
   });
 
@@ -168,7 +168,7 @@ describe("add button and offline state", () => {
       </>,
     );
     expect(screen.getByRole("status")).toHaveTextContent(/offline/i);
-    await user.click(screen.getByRole("button", { name: "+ Add" }));
+    await user.click(screen.getByRole("button", { name: "Add" }));
     expect(drawerStore.get().open).toBe(true);
     expect(online.result.current).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();

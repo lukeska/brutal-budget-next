@@ -1,3 +1,4 @@
+import path from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -26,8 +27,8 @@ export default defineConfig({
         start_url: "/",
         scope: "/",
         display: "standalone",
-        background_color: "#ffffff",
-        theme_color: "#0a0a0a",
+        background_color: "#fbfbfe",
+        theme_color: "#6d4ae4",
         icons: [
           { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -52,6 +53,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      "@": path.resolve(import.meta.dirname, "src/client"),
       "@client": "/src/client",
       "@shared": "/src/shared",
     },

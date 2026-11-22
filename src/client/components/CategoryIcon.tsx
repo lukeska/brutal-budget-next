@@ -255,7 +255,7 @@ type CategoryIconProps = {
   icon: string;
   /** The category's colour (a subcategory passes its parent's). */
   colour?: string | null;
-  /** "badge" puts the icon on a soft square of the colour; "plain" just tints the icon. */
+  /** "badge" puts the icon on a soft round tile of the colour; "plain" just tints the icon. */
   variant?: "badge" | "plain";
   size?: "sm" | "md" | "lg";
   className?: string;
@@ -276,7 +276,7 @@ export function CategoryIcon({
   label,
 }: CategoryIconProps) {
   const Glyph = iconComponent(icon);
-  const glyph = <Glyph size={GLYPH[size]} stroke={1.5} aria-hidden="true" />;
+  const glyph = <Glyph size={GLYPH[size]} stroke={1.75} aria-hidden="true" />;
   const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true };
   if (variant === "plain") {
     return (
@@ -290,12 +290,16 @@ export function CategoryIcon({
     );
   }
   const style: CSSProperties | undefined = colour
-    ? { color: colour, backgroundColor: `color-mix(in srgb, ${colour} 16%, transparent)` }
+    ? { color: colour, backgroundColor: `color-mix(in oklch, ${colour} 15%, transparent)` }
     : undefined;
   return (
     <span
       {...a11y}
-      className={cn("inline-flex shrink-0 items-center justify-center bg-surface", BOX[size], className)}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground",
+        BOX[size],
+        className,
+      )}
       style={style}
     >
       {glyph}
@@ -303,12 +307,12 @@ export function CategoryIcon({
   );
 }
 
-/** A small square of a category or project colour. */
+/** A small dot of a category or project colour. */
 export function ColourDot({ colour, className }: { colour: string; className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={cn("inline-block size-3 shrink-0", className)}
+      className={cn("inline-block size-3 shrink-0 rounded-full", className)}
       style={{ backgroundColor: colour }}
     />
   );

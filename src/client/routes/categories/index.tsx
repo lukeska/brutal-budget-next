@@ -1,19 +1,48 @@
 import type { Category, CategoryNode, CategoryType } from "@shared/schemas/category";
+import {
+  IconArchive,
+  IconArrowBackUp,
+  IconArrowMerge,
+  IconPencil,
+  IconPlus,
+  IconTrash,
+} from "@tabler/icons-react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { v7 as uuidv7 } from "uuid";
+import { EmptyState } from "@/components/EmptyState";
+import { FormSheet } from "@/components/FormSheet";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Page } from "@/components/ui/page";
+import { Segmented } from "@/components/ui/segmented";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import { CategoryIcon } from "../../components/CategoryIcon";
 import { ColourPicker } from "../../components/ColourPicker";
 import { IconPicker } from "../../components/IconPicker";
-import { Button } from "../../components/ui/button";
-import { Empty } from "../../components/ui/empty";
-import { Input } from "../../components/ui/input";
-import { Label } from "../../components/ui/label";
-import { Page } from "../../components/ui/page";
-import { Segmented } from "../../components/ui/segmented";
-import { Select } from "../../components/ui/select";
-import { Sheet } from "../../components/ui/sheet";
-import { toast } from "../../components/ui/toast";
 import {
   useCategories,
   useCreateCategory,
@@ -22,7 +51,6 @@ import {
   useUpdateCategory,
 } from "../../features/categories/api";
 import { errorMessage } from "../../lib/api";
-import { cn } from "../../lib/cn";
 
 export const Route = createFileRoute("/categories/")({
   component: CategoriesPage,
@@ -52,6 +80,7 @@ function CategoriesPage() {
       title="Categories"
       actions={
         <Button size="sm" onClick={() => setEditing({ mode: "create", parent: null })}>
+          <IconPlus data-icon="inline-start" />
           Add category
         </Button>
       }
@@ -63,13 +92,19 @@ function CategoriesPage() {
         aria-label="Category type"
         className="mb-6 max-w-xs"
       />
-      {isPending && <p className="text-muted">Loading…</p>}
-      {isError && <p className="text-negative">Couldn't load categories.</p>}
-      {tree && tree.length === 0 && <Empty title={`No ${type} categories yet.`} />}
-      <CategoryTree nodes={active} onEdit={setEditing} />
+      {isPending && (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-16 rounded-2xl" />
+          <Skeleton className="h-16 rounded-2xl" />
+          <Skeleton className="h-16 rounded-2xl" />
+        </div>
+      )}
+      {isError && <p className="text-destructive">Couldn't load categories.</p>}
+      {tree && tree.length === 0 && <EmptyState title={`No ${type} categories yet.`} />}
+      {active.length > 0 && <CategoryTree nodes={active} onEdit={setEditing} />}
       {archived.length > 0 && (
-        <section className="mt-10">
-          <h2 className="mb-2 text-sm text-muted">Archived</h2>
+        <section className="mt-8">
+          <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">Archived</h2>
           <CategoryTree nodes={archived} onEdit={setEditing} />
         </section>
       )}
@@ -100,33 +135,42 @@ function CategoriesPage() {
 
 function CategoryTree({ nodes, onEdit }: { nodes: CategoryNode[]; onEdit: (e: Editing) => void }) {
   return (
-    <ul className="border-t border-rule">
+    <ul className="flex flex-col gap-3">
       {nodes.map((node) => (
-        <li key={node.id} className="border-b border-rule">
-          <Row
-            category={node}
-            onEdit={() => onEdit({ mode: "edit", category: node, parent: null, node })}
-            extra={
-              !node.archived && (
-                <Button variant="ghost" size="sm" onClick={() => onEdit({ mode: "create", parent: node })}>
-                  Add sub
-                </Button>
-              )
-            }
-          />
-          {node.children.length > 0 && (
-            <ul className="pb-2 pl-6">
-              {node.children.map((child) => (
-                <li key={child.id}>
-                  <Row
-                    category={child}
-                    small
-                    onEdit={() => onEdit({ mode: "edit", category: child, parent: node, node: null })}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+        <li key={node.id}>
+          <Card size="sm" className="gap-0 py-1">
+            <Row
+              category={node}
+              onEdit={() => onEdit({ mode: "edit", category: node, parent: null, node })}
+              extra={
+                !node.archived && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Add subcategory to ${node.name}`}
+                    title="Add subcategory"
+                    onClick={() => onEdit({ mode: "create", parent: node })}
+                  >
+                    <IconPlus />
+                  </Button>
+                )
+              }
+            />
+            {node.children.length > 0 && (
+              <ul className="mx-3 mb-2 flex flex-col rounded-xl bg-muted/40 py-1 pl-4">
+                {node.children.map((child) => (
+                  <li key={child.id}>
+                    <Row
+                      category={child}
+                      small
+                      colour={node.colour}
+                      onEdit={() => onEdit({ mode: "edit", category: child, parent: node, node: null })}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
         </li>
       ))}
     </ul>
@@ -136,31 +180,54 @@ function CategoryTree({ nodes, onEdit }: { nodes: CategoryNode[]; onEdit: (e: Ed
 function Row({
   category,
   small,
+  colour,
   onEdit,
   extra,
 }: {
   category: Category;
   small?: boolean;
+  /** Override for the icon colour (subcategories show their parent's). */
+  colour?: string | null;
   onEdit: () => void;
   extra?: ReactNode;
 }) {
   return (
-    <div className={cn("flex items-center gap-3 py-2", category.archived && "opacity-50")}>
-      <CategoryIcon icon={category.icon} colour={category.colour} size={small ? "sm" : "md"} />
+    <div
+      className={cn(
+        "flex items-center gap-3",
+        small ? "py-1 pr-1" : "py-2 pr-2 pl-3",
+        category.archived && "opacity-60",
+      )}
+    >
+      <CategoryIcon
+        icon={category.icon}
+        colour={category.colour ?? colour}
+        size={small ? "sm" : "md"}
+        className={small ? "rounded-lg" : "rounded-xl"}
+      />
       <Link
         to="/categories/$categoryId"
         params={{ categoryId: category.id }}
-        className={cn("flex-1 truncate hover:underline", small ? "text-base" : "text-lg font-medium")}
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2 rounded-md outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          small ? "text-sm" : "text-base font-medium",
+        )}
       >
-        {category.name}
-        {category.archived && <span className="ml-2 text-sm text-muted">archived</span>}
+        <span className="truncate">{category.name}</span>
+        {category.archived && <Badge variant="outline">archived</Badge>}
       </Link>
-      <span className="font-numbers text-sm text-faint" title="Entries">
+      <Badge variant="secondary" className="font-numbers" title="Entries">
         {category.entryCount}
-      </span>
+      </Badge>
       {extra}
-      <Button variant="ghost" size="sm" onClick={onEdit} aria-label={`Edit ${category.name}`}>
-        Edit
+      <Button
+        variant="ghost"
+        size={small ? "icon-sm" : "icon"}
+        onClick={onEdit}
+        aria-label={`Edit ${category.name}`}
+        title="Edit"
+      >
+        <IconPencil />
       </Button>
     </div>
   );
@@ -253,7 +320,7 @@ function CategorySheet({
       : "New category";
 
   return (
-    <Sheet
+    <FormSheet
       open
       onClose={onClose}
       title={title}
@@ -263,68 +330,85 @@ function CategorySheet({
         </Button>
       }
     >
-      <form id="category-form" onSubmit={submit} className="flex flex-col gap-6">
-        <div className="flex items-end gap-3">
-          {icon && <CategoryIcon icon={icon} colour={shownColour} size="lg" />}
-          <div className="flex flex-1 flex-col gap-1">
-            <Label htmlFor="category-name">Name</Label>
-            <Input
-              id="category-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={60}
-              required
-              autoComplete="off"
-            />
+      <form id="category-form" onSubmit={submit}>
+        <FieldGroup className="gap-6">
+          <div className="flex items-end gap-3">
+            {icon && <CategoryIcon icon={icon} colour={shownColour} size="lg" className="rounded-2xl" />}
+            <Field className="flex-1">
+              <FieldLabel htmlFor="category-name">Name</FieldLabel>
+              <Input
+                id="category-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={60}
+                required
+                autoComplete="off"
+              />
+            </Field>
           </div>
-        </div>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-sm text-muted">Icon</legend>
-          <IconPicker value={icon} onChange={setIcon} colour={shownColour} />
-        </fieldset>
-        {isSub ? (
-          <p className="text-sm text-muted">Subcategories always use the colour of {parent.name}.</p>
-        ) : (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm text-muted">Colour</legend>
-            <ColourPicker value={colour} onChange={setColour} />
-          </fieldset>
-        )}
+          <FieldSet className="gap-2">
+            <FieldLegend variant="label">Icon</FieldLegend>
+            <IconPicker value={icon} onChange={setIcon} colour={shownColour} />
+          </FieldSet>
+          {isSub ? (
+            <FieldDescription>Subcategories always use the colour of {parent.name}.</FieldDescription>
+          ) : (
+            <FieldSet className="gap-2">
+              <FieldLegend variant="label">Colour</FieldLegend>
+              <ColourPicker value={colour} onChange={setColour} />
+            </FieldSet>
+          )}
+        </FieldGroup>
       </form>
 
       {existing && (
-        <div className="mt-10 flex flex-col items-start gap-2 border-t border-rule pt-4">
-          <Button variant="outline" size="sm" onClick={toggleArchive} disabled={busy}>
-            {existing.archived ? "Restore" : "Archive"}
-          </Button>
-          <p className="text-sm text-muted">
-            Archived categories leave the entry picker but stay in history and statistics.
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onMerge(existing, editing.mode === "edit" ? editing.node : null)}
-            disabled={busy}
-          >
-            Merge into another category…
-          </Button>
-          {deletable ? (
-            <Button variant="danger" size="sm" onClick={destroy} disabled={busy}>
-              Delete
+        <div className="mt-8 flex flex-col gap-4">
+          <FieldSeparator />
+          <div className="flex flex-col items-start gap-2">
+            <Button variant="outline" size="sm" onClick={toggleArchive} disabled={busy}>
+              {existing.archived ? (
+                <IconArrowBackUp data-icon="inline-start" />
+              ) : (
+                <IconArchive data-icon="inline-start" />
+              )}
+              {existing.archived ? "Restore" : "Archive"}
             </Button>
-          ) : (
-            <p className="text-sm text-muted">
-              {hasChildren
-                ? "Has subcategories, so it can't be deleted."
-                : "Used by entries, so it can't be deleted — archive or merge it instead."}
+            <p className="text-sm text-muted-foreground">
+              Archived categories leave the entry picker but stay in history and statistics.
             </p>
-          )}
+          </div>
+          <div className="flex flex-col items-start gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onMerge(existing, editing.mode === "edit" ? editing.node : null)}
+              disabled={busy}
+            >
+              <IconArrowMerge data-icon="inline-start" />
+              Merge into another category…
+            </Button>
+          </div>
+          <div className="flex flex-col items-start gap-2">
+            {deletable ? (
+              <Button variant="destructive" size="sm" onClick={destroy} disabled={busy}>
+                <IconTrash data-icon="inline-start" />
+                Delete
+              </Button>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {hasChildren
+                  ? "Has subcategories, so it can't be deleted."
+                  : "Used by entries, so it can't be deleted — archive or merge it instead."}
+              </p>
+            )}
+          </div>
         </div>
       )}
-    </Sheet>
+    </FormSheet>
   );
 }
 
+/** Confirms merging a category into another one (and deleting it), with a choice of target. */
 function MergeSheet({
   source,
   node,
@@ -364,42 +448,39 @@ function MergeSheet({
   }
 
   return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={`Merge ${source.name}`}
-      footer={
-        <Button
-          variant="primary"
-          className="w-full"
-          onClick={confirm}
-          disabled={!targetId || merge.isPending}
-        >
-          Merge and delete {source.name}
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <p className="text-muted">
-          Every entry in {source.name}
-          {hasChildren ? " and its subcategories" : ""} moves to the category you pick, then {source.name} is
-          deleted. This can't be undone.
-        </p>
+    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Merge {source.name}</AlertDialogTitle>
+          <AlertDialogDescription>
+            Every entry in {source.name}
+            {hasChildren ? " and its subcategories" : ""} moves to the category you pick, then {source.name}{" "}
+            is deleted. This can't be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
         {options.length === 0 ? (
-          <p className="text-muted">There is no other category of this type to merge into.</p>
+          <p className="text-sm text-muted-foreground">
+            There is no other category of this type to merge into.
+          </p>
         ) : (
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="merge-target">Merge into</Label>
-            <Select id="merge-target" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+          <Field>
+            <FieldLabel htmlFor="merge-target">Merge into</FieldLabel>
+            <NativeSelect id="merge-target" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
               {options.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.label}
                 </option>
               ))}
-            </Select>
-          </div>
+            </NativeSelect>
+          </Field>
         )}
-      </div>
-    </Sheet>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <Button variant="destructive" onClick={confirm} disabled={!targetId || merge.isPending}>
+            Merge and delete {source.name}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

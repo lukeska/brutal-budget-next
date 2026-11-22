@@ -1,17 +1,31 @@
 import { CURRENCIES, CURRENCY_CODES, type CurrencyCode } from "@shared/money";
 import type { Account } from "@shared/schemas/account";
+import { IconArchive, IconArrowBackUp, IconChevronRight, IconPlus, IconWallet } from "@tabler/icons-react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { v7 as uuidv7 } from "uuid";
-import { Button } from "../../components/ui/button";
-import { Empty } from "../../components/ui/empty";
-import { Input } from "../../components/ui/input";
-import { Label } from "../../components/ui/label";
-import { Money } from "../../components/ui/money";
-import { Page } from "../../components/ui/page";
-import { Select } from "../../components/ui/select";
-import { Sheet } from "../../components/ui/sheet";
-import { toast } from "../../components/ui/toast";
+import { EmptyState } from "@/components/EmptyState";
+import { FormSheet } from "@/components/FormSheet";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Money } from "@/components/ui/money";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Page } from "@/components/ui/page";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import {
   parseSignedAmount,
   useAccounts,
@@ -34,15 +48,21 @@ function AccountsScreen() {
     <Page
       title="Accounts"
       actions={
-        <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+        <Button size="sm" onClick={() => setAdding(true)}>
+          <IconPlus data-icon="inline-start" />
           Add account
         </Button>
       }
     >
-      {isPending && <p className="text-muted">Loading…</p>}
-      {isError && <p className="text-negative">Couldn't load the accounts.</p>}
+      {isPending && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Skeleton className="h-24 rounded-2xl" />
+          <Skeleton className="h-24 rounded-2xl" />
+        </div>
+      )}
+      {isError && <p className="text-destructive">Couldn't load the accounts.</p>}
       {accounts && accounts.length === 0 && (
-        <Empty
+        <EmptyState
           title="No accounts yet"
           action={<Button onClick={() => setAdding(true)}>Add account</Button>}
         />
@@ -64,9 +84,9 @@ function AccountGroup({
   canArchive: boolean;
 }) {
   return (
-    <section className="mb-10">
-      <h2 className="mb-2 text-sm tracking-wide text-muted uppercase">{title}</h2>
-      <ul className="border-t border-rule">
+    <section className="mb-8">
+      <h2 className="mb-3 px-1 text-sm font-medium text-muted-foreground">{title}</h2>
+      <ul className="grid gap-3 sm:grid-cols-2">
         {accounts.map((account) => (
           <AccountRow key={account.id} account={account} canArchive={canArchive} />
         ))}
@@ -99,50 +119,78 @@ function AccountRow({ account, canArchive }: { account: Account; canArchive: boo
   }
 
   return (
-    <li className="border-b border-rule py-3">
-      <div className="flex items-center justify-between gap-4">
+    <li>
+      <Card
+        size="sm"
+        className={cn(
+          "flex-row items-center gap-2 px-4 transition-colors hover:bg-muted/40",
+          isArchived && "opacity-60",
+        )}
+      >
         <Link
           to="/accounts/$accountId"
           params={{ accountId: account.id }}
-          className="flex min-w-0 flex-1 items-baseline justify-between gap-4 hover:underline"
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          <span className="truncate text-lg">
-            {account.name}
-            <span className="ml-2 text-sm text-faint">{account.currency}</span>
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <IconWallet aria-hidden="true" className="size-5" />
           </span>
-          <Money minor={account.balanceMinor} currency={account.currency} className="text-xl" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-medium">{account.name}</span>
+              <Badge variant="secondary">{account.currency}</Badge>
+            </span>
+            <Money
+              minor={account.balanceMinor}
+              currency={account.currency}
+              className="truncate text-2xl font-semibold"
+            />
+          </span>
+          <IconChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </Link>
         {isArchived ? (
-          <Button variant="ghost" size="sm" disabled={update.isPending} onClick={() => setArchived(false)}>
-            Restore
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Restore"
+            title="Restore"
+            disabled={update.isPending}
+            onClick={() => setArchived(false)}
+          >
+            <IconArrowBackUp />
           </Button>
         ) : (
           canArchive && (
             <Button
               variant="ghost"
-              size="sm"
+              size="icon"
+              aria-label="Archive"
+              title="Archive"
               disabled={update.isPending || confirming}
               onClick={onArchiveClick}
             >
-              Archive
+              <IconArchive />
             </Button>
           )
         )}
-      </div>
-      {confirming && (
-        <div role="alert" className="mt-2 flex flex-wrap items-center gap-3 text-sm">
-          <span>
-            {account.name} still holds <Money minor={account.balanceMinor} currency={account.currency} />.
-            Archive it anyway?
-          </span>
-          <Button variant="danger" size="sm" disabled={update.isPending} onClick={() => setArchived(true)}>
-            Archive anyway
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-        </div>
-      )}
+      </Card>
+      <AlertDialog open={confirming} onOpenChange={(open) => !open && setConfirming(false)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive {account.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {account.name} still holds <Money minor={account.balanceMinor} currency={account.currency} />.
+              Archive it anyway?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={update.isPending} onClick={() => setArchived(true)}>
+              Archive anyway
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </li>
   );
 }
@@ -184,7 +232,7 @@ function AddAccountSheet({ open, onClose }: { open: boolean; onClose: () => void
   }
 
   return (
-    <Sheet
+    <FormSheet
       open={open}
       onClose={onClose}
       title="New account"
@@ -194,47 +242,45 @@ function AddAccountSheet({ open, onClose }: { open: boolean; onClose: () => void
         </Button>
       }
     >
-      <form id="add-account" className="flex flex-col gap-5" onSubmit={onSubmit}>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="account-name">Account name</Label>
-          <Input
-            id="account-name"
-            required
-            maxLength={80}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="account-currency">Currency</Label>
-          <Select
-            id="account-currency"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-          >
-            {CURRENCY_CODES.map((code) => (
-              <option key={code} value={code}>
-                {code} · {CURRENCIES[code].name}
-              </option>
-            ))}
-          </Select>
-          <p className="text-xs text-faint">The currency can't change once the account has entries.</p>
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="account-opening">Opening balance</Label>
-          <Input
-            id="account-opening"
-            className="font-numbers"
-            value={opening}
-            onChange={(e) => setOpening(e.target.value)}
-          />
-        </div>
-        {error && (
-          <p role="alert" className="text-sm text-negative">
-            {error}
-          </p>
-        )}
+      <form id="add-account" onSubmit={onSubmit}>
+        <FieldGroup className="gap-5">
+          <Field>
+            <FieldLabel htmlFor="account-name">Account name</FieldLabel>
+            <Input
+              id="account-name"
+              required
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="account-currency">Currency</FieldLabel>
+            <NativeSelect
+              id="account-currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+            >
+              {CURRENCY_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {code} · {CURRENCIES[code].name}
+                </option>
+              ))}
+            </NativeSelect>
+            <FieldDescription>The currency can't change once the account has entries.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="account-opening">Opening balance</FieldLabel>
+            <Input
+              id="account-opening"
+              className="font-numbers"
+              value={opening}
+              onChange={(e) => setOpening(e.target.value)}
+            />
+          </Field>
+          <FieldError>{error}</FieldError>
+        </FieldGroup>
       </form>
-    </Sheet>
+    </FormSheet>
   );
 }

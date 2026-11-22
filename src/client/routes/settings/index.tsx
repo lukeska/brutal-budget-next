@@ -1,16 +1,20 @@
 import type { MeResponse } from "@shared/auth";
 import { CURRENCIES, CURRENCY_CODES } from "@shared/money";
 import type { SettingsResponse, ThemeChoice } from "@shared/schemas/settings";
+import { IconFileImport, IconKey, IconLock } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useState } from "react";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { Label } from "../../components/ui/label";
-import { Page } from "../../components/ui/page";
-import { Segmented } from "../../components/ui/segmented";
-import { Select } from "../../components/ui/select";
-import { toast } from "../../components/ui/toast";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Page } from "@/components/ui/page";
+import { Segmented } from "@/components/ui/segmented";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/toast";
 import { meQueryKey, useMe } from "../../features/auth/use-me";
 import {
   changeEmail,
@@ -50,31 +54,49 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section className="flex flex-col gap-4 border-b border-rule pb-8">
-      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      {children}
-    </section>
+    <Card>
+      <CardHeader>
+        <h2 className="font-heading text-lg font-semibold tracking-tight">{title}</h2>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">{children}</CardContent>
+    </Card>
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/** A labelled control: the label points at the control through a generated id. */
+function LabeledField({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description?: ReactNode;
+  children: (id: string) => ReactNode;
+}) {
+  const id = useId();
   return (
-    <Label className="flex flex-col gap-1">
-      {label}
-      {children}
-    </Label>
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {children(id)}
+      {description && <FieldDescription>{description}</FieldDescription>}
+    </Field>
   );
 }
 
 function FormError({ message }: { message: string | null }) {
   if (!message) return null;
-  return (
-    <p role="alert" className="text-sm text-negative">
-      {message}
-    </p>
-  );
+  return <FieldError>{message}</FieldError>;
 }
 
 function PasswordForm({ email, onDone }: { email: string; onDone: () => void }) {
@@ -105,39 +127,50 @@ function PasswordForm({ email, onDone }: { email: string; onDone: () => void }) 
   }
 
   return (
-    <form aria-label="Change password" className="flex max-w-sm flex-col gap-4" onSubmit={onSubmit}>
-      <Field label="Current password">
-        <Input
-          type="password"
-          autoComplete="current-password"
-          required
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-        />
-      </Field>
-      <Field label="New password">
-        <Input
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={MIN_PASSWORD}
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-        />
-      </Field>
-      <Field label="Confirm new password">
-        <Input
-          type="password"
-          autoComplete="new-password"
-          required
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-        />
-      </Field>
-      <FormError message={error} />
-      <Button type="submit" disabled={busy} className="self-start">
-        {busy ? "Saving…" : "Change password"}
-      </Button>
+    <form aria-label="Change password" className="max-w-sm" onSubmit={onSubmit}>
+      <FieldGroup className="gap-5">
+        <LabeledField label="Current password">
+          {(id) => (
+            <Input
+              id={id}
+              type="password"
+              autoComplete="current-password"
+              required
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          )}
+        </LabeledField>
+        <LabeledField label="New password" description={`At least ${MIN_PASSWORD} characters.`}>
+          {(id) => (
+            <Input
+              id={id}
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={MIN_PASSWORD}
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+            />
+          )}
+        </LabeledField>
+        <LabeledField label="Confirm new password">
+          {(id) => (
+            <Input
+              id={id}
+              type="password"
+              autoComplete="new-password"
+              required
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          )}
+        </LabeledField>
+        <FormError message={error} />
+        <Button type="submit" disabled={busy} className="self-start">
+          {busy ? "Saving…" : "Change password"}
+        </Button>
+      </FieldGroup>
     </form>
   );
 }
@@ -156,14 +189,21 @@ function ForcedPasswordChange({ me }: { me: MeResponse }) {
 
   return (
     <Page title="Choose a new password">
-      <div className="flex flex-col gap-6">
-        <p role="status" className="max-w-prose">
-          {by && at
-            ? `Your password was reset by ${by} on ${formatDate(at)}. Choose a new password to continue.`
-            : "Choose a new password to continue."}
-        </p>
-        <PasswordForm email={me.email} onDone={onDone} />
-      </div>
+      <Card className="max-w-lg">
+        <CardHeader className="grid-cols-[auto_1fr] items-center gap-x-4">
+          <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <IconLock aria-hidden="true" className="size-5" />
+          </span>
+          <p role="status" className="text-sm text-muted-foreground">
+            {by && at
+              ? `Your password was reset by ${by} on ${formatDate(at)}. Choose a new password to continue.`
+              : "Choose a new password to continue."}
+          </p>
+        </CardHeader>
+        <CardContent>
+          <PasswordForm email={me.email} onDone={onDone} />
+        </CardContent>
+      </Card>
     </Page>
   );
 }
@@ -202,50 +242,69 @@ function ProfileSection({ settings }: { settings: SettingsResponse }) {
   }
 
   return (
-    <Section title="Profile">
-      <form aria-label="Name" className="flex max-w-sm flex-col gap-4" onSubmit={onSaveName}>
-        <Field label="Name">
-          <Input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Button
-          type="submit"
-          variant="outline"
-          className="self-start"
-          disabled={update.isPending || name.trim() === settings.me.name}
-        >
-          Save name
-        </Button>
+    <Section title="Profile" description="How you appear to your partner, and the email you log in with.">
+      <form aria-label="Name" className="max-w-sm" onSubmit={onSaveName}>
+        <FieldGroup className="gap-4">
+          <LabeledField label="Name">
+            {(id) => (
+              <Input
+                id={id}
+                required
+                maxLength={100}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </LabeledField>
+          <Button
+            type="submit"
+            variant="outline"
+            className="self-start"
+            disabled={update.isPending || name.trim() === settings.me.name}
+          >
+            Save name
+          </Button>
+        </FieldGroup>
       </form>
-      <form aria-label="Change email" className="flex max-w-sm flex-col gap-4" onSubmit={onChangeEmail}>
-        <Field label="Email">
-          <Input
-            type="email"
-            autoComplete="username"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </Field>
-        {email.trim().toLowerCase() !== settings.me.email && (
-          <Field label="Current password">
-            <Input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-        )}
-        <FormError message={error} />
-        <Button
-          type="submit"
-          variant="outline"
-          className="self-start"
-          disabled={busy || email.trim().toLowerCase() === settings.me.email}
-        >
-          {busy ? "Saving…" : "Change email"}
-        </Button>
+      <Separator />
+      <form aria-label="Change email" className="max-w-sm" onSubmit={onChangeEmail}>
+        <FieldGroup className="gap-4">
+          <LabeledField label="Email">
+            {(id) => (
+              <Input
+                id={id}
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            )}
+          </LabeledField>
+          {email.trim().toLowerCase() !== settings.me.email && (
+            <LabeledField label="Current password">
+              {(id) => (
+                <Input
+                  id={id}
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              )}
+            </LabeledField>
+          )}
+          <FormError message={error} />
+          <Button
+            type="submit"
+            variant="outline"
+            className="self-start"
+            disabled={busy || email.trim().toLowerCase() === settings.me.email}
+          >
+            {busy ? "Saving…" : "Change email"}
+          </Button>
+        </FieldGroup>
       </form>
     </Section>
   );
@@ -264,30 +323,37 @@ function DisplaySection({ settings }: { settings: SettingsResponse }) {
 
   return (
     <Section title="Display">
-      <div className="max-w-sm">
-        <Field label="Secondary currency">
-          <Select
-            value={settings.me.secondaryCurrency ?? ""}
-            disabled={update.isPending}
-            onChange={(e) => {
-              const value = e.target.value;
-              update.mutate({ secondaryCurrency: value === "" ? null : (value as (typeof options)[number]) });
-            }}
-          >
-            <option value="">None</option>
-            {options.map((code) => (
-              <option key={code} value={code}>
-                {code} · {CURRENCIES[code].name}
-              </option>
-            ))}
-          </Select>
+      <FieldGroup className="max-w-sm gap-6">
+        <LabeledField
+          label="Secondary currency"
+          description="Totals can switch to it, converted at the latest rate."
+        >
+          {(id) => (
+            <NativeSelect
+              id={id}
+              value={settings.me.secondaryCurrency ?? ""}
+              disabled={update.isPending}
+              onChange={(e) => {
+                const value = e.target.value;
+                update.mutate({
+                  secondaryCurrency: value === "" ? null : (value as (typeof options)[number]),
+                });
+              }}
+            >
+              <option value="">None</option>
+              {options.map((code) => (
+                <option key={code} value={code}>
+                  {code} · {CURRENCIES[code].name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </LabeledField>
+        <Field>
+          <span className="text-sm font-medium">Theme</span>
+          <Segmented aria-label="Theme" options={THEME_OPTIONS} value={theme} onChange={onTheme} />
         </Field>
-        <p className="mt-2 text-sm text-faint">Totals can switch to it, converted at the latest rate.</p>
-      </div>
-      <div className="flex max-w-sm flex-col gap-1">
-        <span className="text-sm text-muted">Theme</span>
-        <Segmented aria-label="Theme" options={THEME_OPTIONS} value={theme} onChange={onTheme} />
-      </div>
+      </FieldGroup>
     </Section>
   );
 }
@@ -318,38 +384,41 @@ function PartnerSection({ settings }: { settings: SettingsResponse }) {
   }
 
   return (
-    <Section title="Partner">
-      <form
-        aria-label={`Reset ${partner.name}'s password`}
-        className="flex max-w-sm flex-col gap-4"
-        onSubmit={onSubmit}
-      >
-        <p className="text-sm text-muted">
-          Sets a temporary password for {partner.name} and signs them out everywhere. They choose a new one at
-          their next login.
-        </p>
-        <div className="flex flex-col gap-1">
-          <span className="text-sm text-muted">Temporary password</span>
-          <span className="font-numbers text-lg">{temporary}</span>
-        </div>
-        <Field label="Your current password">
-          <Input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </Field>
-        <FormError message={error} />
-        {done && (
-          <p role="status" className="text-sm">
-            Done. Give {partner.name} the temporary password <span className="font-numbers">{done}</span>.
-          </p>
-        )}
-        <Button type="submit" variant="danger" className="self-start border border-negative" disabled={busy}>
-          {busy ? "Resetting…" : `Reset ${partner.name}'s password`}
-        </Button>
+    <Section
+      title="Partner"
+      description={`Sets a temporary password for ${partner.name} and signs them out everywhere. They choose a new one at their next login.`}
+    >
+      <form aria-label={`Reset ${partner.name}'s password`} className="max-w-sm" onSubmit={onSubmit}>
+        <FieldGroup className="gap-5">
+          <div className="flex items-center gap-3 rounded-2xl bg-muted/60 p-4">
+            <IconKey aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+            <div className="flex flex-col gap-0.5">
+              <span className="text-sm text-muted-foreground">Temporary password</span>
+              <span className="font-numbers text-lg font-medium">{temporary}</span>
+            </div>
+          </div>
+          <LabeledField label="Your current password">
+            {(id) => (
+              <Input
+                id={id}
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+          </LabeledField>
+          <FormError message={error} />
+          {done && (
+            <p role="status" className="rounded-2xl bg-positive/10 p-3 text-sm">
+              Done. Give {partner.name} the temporary password <span className="font-numbers">{done}</span>.
+            </p>
+          )}
+          <Button type="submit" variant="destructive" className="self-start" disabled={busy}>
+            {busy ? "Resetting…" : `Reset ${partner.name}'s password`}
+          </Button>
+        </FieldGroup>
       </form>
     </Section>
   );
@@ -358,17 +427,16 @@ function PartnerSection({ settings }: { settings: SettingsResponse }) {
 function HouseholdSection({ settings }: { settings: SettingsResponse }) {
   const { baseCurrency, timezone } = settings.household;
   return (
-    <Section title="Household">
-      <dl className="grid max-w-sm grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-        <dt className="text-sm text-muted">Base currency</dt>
-        <dd className="font-numbers">{baseCurrency}</dd>
-        <dt className="text-sm text-muted">Time zone</dt>
-        <dd>{timezone}</dd>
+    <Section
+      title="Household"
+      description="These were fixed at setup. Changing them would rewrite the value of every past entry, so they can't be edited."
+    >
+      <dl className="grid max-w-sm grid-cols-[auto_1fr] gap-x-6 gap-y-3 rounded-2xl bg-muted/60 p-4">
+        <dt className="text-sm text-muted-foreground">Base currency</dt>
+        <dd className="font-numbers font-medium">{baseCurrency}</dd>
+        <dt className="text-sm text-muted-foreground">Time zone</dt>
+        <dd className="font-medium">{timezone}</dd>
       </dl>
-      <p className="max-w-prose text-sm text-faint">
-        These were fixed at setup. Changing them would rewrite the value of every past entry, so they can't be
-        edited.
-      </p>
     </Section>
   );
 }
@@ -390,14 +458,21 @@ export function SettingsPage() {
   if (!settings.data || !me.data) {
     return (
       <Page title="Settings">
-        {settings.isError ? <FormError message="Couldn't load settings." /> : null}
+        {settings.isError ? (
+          <FormError message="Couldn't load settings." />
+        ) : (
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-48 rounded-2xl" />
+            <Skeleton className="h-48 rounded-2xl" />
+          </div>
+        )}
       </Page>
     );
   }
   const email = me.data.email;
   return (
     <Page title="Settings">
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-6">
         <ProfileSection key={settings.data.me.email} settings={settings.data} />
         <Section title="Password">
           <PasswordForm email={email} onDone={() => toast("Password changed.")} />
@@ -405,13 +480,16 @@ export function SettingsPage() {
         <DisplaySection settings={settings.data} />
         <PartnerSection settings={settings.data} />
         <HouseholdSection settings={settings.data} />
-        <Section title="Import">
-          <p className="max-w-prose text-sm text-muted">
-            Bring in expenses and income from a CSV file, for example your history from another app.
-          </p>
-          <Link to="/import" className="w-fit underline underline-offset-4">
-            Import from CSV
-          </Link>
+        <Section
+          title="Import"
+          description="Bring in expenses and income from a CSV file, for example your history from another app."
+        >
+          <Button variant="outline" className="self-start" asChild>
+            <Link to="/import">
+              <IconFileImport data-icon="inline-start" />
+              Import from CSV
+            </Link>
+          </Button>
         </Section>
       </div>
     </Page>

@@ -1,3 +1,4 @@
+import { IconPlus } from "@tabler/icons-react";
 import { openCreate } from "../drawer/store";
 import { cn } from "../lib/cn";
 import { Button } from "./ui/button";
@@ -16,7 +17,8 @@ export function AddButton({ variant, className }: AddButtonProps) {
   if (variant === "bar") {
     return (
       <Button size="sm" className={className} onClick={() => openCreate("expense")}>
-        + Add
+        <IconPlus />
+        Add
       </Button>
     );
   }
@@ -27,21 +29,12 @@ export function AddButton({ variant, className }: AddButtonProps) {
       onClick={() => openCreate("expense")}
       className={cn(
         "fixed right-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 flex size-14 items-center justify-center",
-        "rounded-full bg-fg text-bg shadow-lg transition-transform active:scale-95",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg",
+        "rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform active:scale-95",
+        "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
         className,
       )}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="size-7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.75"
-      >
-        <path d="M12 5v14M5 12h14" />
-      </svg>
+      <IconPlus className="size-7" stroke={2} aria-hidden="true" />
     </button>
   );
 }

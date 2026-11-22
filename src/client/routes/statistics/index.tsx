@@ -1,26 +1,37 @@
 import { type CurrencyCode, exponentOf, formatMinor } from "@shared/money";
 import type { StatsCategory, StatsResponse } from "@shared/schemas/stats";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconClockHour4, IconTable } from "@tabler/icons-react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Line,
   LineChart,
-  ResponsiveContainer,
-  Tooltip,
+  ReferenceLine,
   type TooltipContentProps,
   type TooltipValueType,
   XAxis,
   YAxis,
 } from "recharts";
-import { Button } from "../../components/ui/button";
-import { Empty } from "../../components/ui/empty";
-import { Money } from "../../components/ui/money";
-import { Page } from "../../components/ui/page";
-import { Segmented } from "../../components/ui/segmented";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  type ChartConfig,
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
+import { Money } from "@/components/ui/money";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Page } from "@/components/ui/page";
+import { Segmented } from "@/components/ui/segmented";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMe } from "../../features/auth/use-me";
 import { type DisplayCurrency, useDisplayCurrency } from "../../features/display-currency";
 import { useStats } from "../../features/stats/api";
@@ -38,8 +49,6 @@ const MONTH_LABELS = Array.from({ length: 12 }, (_, i) =>
 const MONTH_NAMES = Array.from({ length: 12 }, (_, i) =>
   new Intl.DateTimeFormat(undefined, { month: "long" }).format(new Date(2000, i, 1)),
 );
-
-const AXIS = { stroke: "var(--color-rule)", tick: { fill: "var(--color-muted)", fontSize: 12 } } as const;
 
 /** Short axis label such as "€1.2K"; display only, so a float is fine here. */
 const compactFormatters = new Map<CurrencyCode, Intl.NumberFormat>();
@@ -65,11 +74,11 @@ function StatisticsPage() {
   const { data: me } = useMe();
 
   const stepper = (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1 self-start rounded-4xl bg-muted p-1">
       <Button variant="ghost" size="icon" aria-label="Previous year" onClick={() => setYear((y) => y - 1)}>
         <IconChevronLeft aria-hidden size={20} />
       </Button>
-      <span className="min-w-16 text-center font-numbers text-lg" aria-live="polite">
+      <span className="min-w-16 text-center font-numbers text-lg font-semibold" aria-live="polite">
         {year}
       </span>
       <Button variant="ghost" size="icon" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
@@ -91,9 +100,17 @@ function StatisticsPage() {
   return (
     <Page title="Statistics" stepper={stepper} actions={actions}>
       {isPending ? (
-        <p className="text-muted">Loading…</p>
+        <div className="flex flex-col gap-6">
+          <span className="sr-only">Loading…</span>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Skeleton className="h-28 rounded-2xl" />
+            <Skeleton className="h-28 rounded-2xl" />
+            <Skeleton className="h-28 rounded-2xl" />
+          </div>
+          <Skeleton className="h-96 rounded-2xl" />
+        </div>
       ) : isError || !data ? (
-        <Empty title="Statistics couldn't load">Check your connection and try again.</Empty>
+        <EmptyState title="Statistics couldn't load">Check your connection and try again.</EmptyState>
       ) : (
         <YearStats data={data} display={display} />
       )}
@@ -114,22 +131,31 @@ function YearStats({ data, display }: { data: StatsResponse; display: DisplayCur
   const hasEntries = data.byCategory.length > 0;
 
   return (
-    <div className="flex flex-col gap-10">
-      <dl className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-        <Total label="Income" minor={convert(totals.income)} currency={currency} />
-        <Total label="Expenses" minor={convert(totals.expense)} currency={currency} />
-        <Total label="Net" minor={convert(totals.income - totals.expense)} currency={currency} signed />
+    <div className="flex flex-col gap-6">
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Total label="Income" minor={convert(totals.income)} currency={currency} accent="var(--chart-3)" />
+        <Total label="Expenses" minor={convert(totals.expense)} currency={currency} accent="var(--chart-2)" />
+        <Total
+          label="Net"
+          minor={convert(totals.income - totals.expense)}
+          currency={currency}
+          accent="var(--chart-1)"
+          signed
+        />
       </dl>
 
       {data.waitingCount > 0 && (
-        <p className="border-l-2 border-fg pl-3 text-sm text-muted">
-          {data.waitingCount} {data.waitingCount === 1 ? "entry is" : "entries are"} waiting for a rate and
-          not counted yet.
+        <p className="flex items-start gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+          <IconClockHour4 aria-hidden size={18} className="mt-px shrink-0 text-primary" />
+          <span>
+            {data.waitingCount} {data.waitingCount === 1 ? "entry is" : "entries are"} waiting for a rate and
+            not counted yet.
+          </span>
         </p>
       )}
 
       {currency !== data.baseCurrency && data.latestRates.date && (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted-foreground">
           Shown in {currency} at the rate of {data.latestRates.date}. Totals are kept in {data.baseCurrency}.
         </p>
       )}
@@ -142,7 +168,7 @@ function YearStats({ data, display }: { data: StatsResponse; display: DisplayCur
           <DataTable data={data} display={display} />
         </>
       ) : (
-        <Empty title={`No income or expenses in ${data.year}`} />
+        <EmptyState title={`No income or expenses in ${data.year}`} />
       )}
     </div>
   );
@@ -152,67 +178,79 @@ function Total({
   label,
   minor,
   currency,
+  accent,
   signed,
 }: {
   label: string;
   minor: number;
   currency: CurrencyCode;
+  accent: string;
   signed?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-1 border-t border-rule pt-3">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd className="text-3xl font-semibold tracking-tight md:text-4xl">
-        <Money minor={minor} currency={currency} signed={signed} />
-      </dd>
-    </div>
+    <Card size="sm">
+      <CardContent className="flex flex-col gap-1">
+        <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span aria-hidden className="size-2.5 rounded-full" style={{ background: accent }} />
+          {label}
+        </dt>
+        <dd className="text-2xl font-semibold tracking-tight md:text-3xl">
+          <Money minor={minor} currency={currency} signed={signed} />
+        </dd>
+      </CardContent>
+    </Card>
   );
 }
 
 function Section({
   title,
+  description,
   children,
   aside,
 }: {
   title: string;
-  children: React.ReactNode;
-  aside?: React.ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+  aside?: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-4 border-t border-rule pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {aside}
-      </div>
-      {children}
-    </section>
+    <Card>
+      <CardHeader className="flex flex-col gap-3 sm:grid">
+        <CardTitle>
+          <h2 className="text-lg font-semibold">{title}</h2>
+        </CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+        {aside && <CardAction>{aside}</CardAction>}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
   );
 }
 
-function ChartTooltip({
+/** Tooltip rows as formatted money; months where a series is zero are left out. */
+function MoneyTooltip({
   active,
-  payload,
   label,
+  payload,
   currency,
 }: Partial<TooltipContentProps<TooltipValueType, string | number>> & { currency: CurrencyCode }) {
-  if (!active || !payload?.length) return null;
-  const rows = payload.filter((p) => typeof p.value === "number" && p.value !== 0);
-  if (rows.length === 0) return null;
   return (
-    <div className="border border-rule bg-bg px-3 py-2 text-sm shadow-sm">
-      <p className="mb-1 font-medium">{label}</p>
-      <ul className="flex flex-col gap-0.5">
-        {rows.map((p) => (
-          <li key={String(p.dataKey)} className="flex items-center justify-between gap-4">
-            <span className="flex items-center gap-2 text-muted">
-              <span aria-hidden className="size-2.5" style={{ background: p.color }} />
-              {p.name}
+    <ChartTooltipContent
+      active={active}
+      label={label}
+      payload={payload?.filter((p) => typeof p.value === "number" && p.value !== 0)}
+      formatter={(value, name, item) => (
+        <>
+          <span aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: item.color }} />
+          <span className="flex flex-1 items-center justify-between gap-4 leading-none">
+            <span className="text-muted-foreground">{name}</span>
+            <span className="font-numbers font-medium text-foreground">
+              {formatMinor(value as number, currency)}
             </span>
-            <span className="font-numbers">{formatMinor(p.value as number, currency)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+          </span>
+        </>
+      )}
+    />
   );
 }
 
@@ -224,48 +262,48 @@ function MonthlyBars({ data, display }: { data: StatsResponse; display: DisplayC
     for (const c of categories) row[c.categoryId] = display.convert(c.months[i] ?? 0);
     return row;
   });
+  const config: ChartConfig = Object.fromEntries(categories.map((c) => [c.categoryId, { label: c.name }]));
+  const total = categories.reduce((s, c) => s + c.totalMinor, 0);
 
   return (
-    <Section title="By month" aside={<TypeSwitch value={type} onChange={setType} />}>
-      <div className="h-72" aria-hidden>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--color-rule)" strokeWidth={1} />
-            <XAxis dataKey="label" tickLine={false} {...AXIS} />
-            <YAxis
-              width={64}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(v: number) => compact(v, display.currency)}
-              {...AXIS}
+    <Section
+      title="By month"
+      description={
+        <>
+          {type === "expense" ? "Expenses" : "Income"} in {data.year}:{" "}
+          <Money minor={display.convert(total)} currency={display.currency} className="text-foreground" />
+        </>
+      }
+      aside={<TypeSwitch value={type} onChange={setType} />}
+    >
+      <ChartContainer id="monthly" config={config} className="aspect-auto h-80 w-full" aria-hidden>
+        <BarChart data={rows} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} strokeDasharray="3 3" />
+          <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+          <YAxis
+            width={64}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v: number) => compact(v, display.currency)}
+          />
+          <ChartTooltip
+            cursor={{ fill: "var(--muted)", radius: 8 }}
+            content={(props) => <MoneyTooltip {...props} currency={display.currency} />}
+          />
+          <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-4 gap-y-1.5" />} />
+          {categories.map((c, i) => (
+            <Bar
+              key={c.categoryId}
+              dataKey={c.categoryId}
+              name={c.name}
+              stackId="month"
+              fill={c.colour}
+              radius={i === categories.length - 1 ? [6, 6, 0, 0] : 0}
+              isAnimationActive={false}
             />
-            <Tooltip
-              cursor={{ fill: "var(--color-surface)" }}
-              content={(props) => <ChartTooltip {...props} currency={display.currency} />}
-            />
-            {categories.map((c) => (
-              <Bar
-                key={c.categoryId}
-                dataKey={c.categoryId}
-                name={c.name}
-                stackId="month"
-                fill={c.colour}
-                stroke="var(--color-bg)"
-                strokeWidth={1}
-                isAnimationActive={false}
-              />
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted" aria-label="Legend">
-        {categories.map((c) => (
-          <li key={c.categoryId} className="flex items-center gap-2">
-            <span aria-hidden className="size-2.5" style={{ background: c.colour }} />
-            {c.name}
-          </li>
-        ))}
-      </ul>
+          ))}
+        </BarChart>
+      </ChartContainer>
     </Section>
   );
 }
@@ -276,6 +314,7 @@ function TypeSwitch({ value, onChange }: { value: CategoryType; onChange: (v: Ca
       aria-label="Entry type"
       value={value}
       onChange={onChange}
+      className="w-auto"
       options={[
         { value: "expense", label: "Expenses" },
         { value: "income", label: "Income" },
@@ -299,16 +338,24 @@ function CategoryShare({ data, display }: { data: StatsResponse; display: Displa
   return (
     <Section
       title="Share by category"
+      description={
+        rows.length > 0 ? (
+          <>
+            {periodName}:{" "}
+            <Money minor={display.convert(sum)} currency={display.currency} className="text-foreground" />
+          </>
+        ) : null
+      }
       aside={
         <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="share-period">
             Period
           </label>
-          <select
+          <NativeSelect
             id="share-period"
             value={period}
             onChange={(e) => setPeriod(e.target.value as Period)}
-            className="min-h-11 border border-rule bg-bg px-3 text-sm"
+            className="w-40"
           >
             <option value="year">Whole year</option>
             {MONTH_NAMES.map((name, i) => (
@@ -316,28 +363,44 @@ function CategoryShare({ data, display }: { data: StatsResponse; display: Displa
                 {name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           <TypeSwitch value={type} onChange={setType} />
         </div>
       }
     >
       {rows.length === 0 ? (
-        <p className="text-sm text-muted">Nothing in {periodName}.</p>
+        <p className="text-sm text-muted-foreground">Nothing in {periodName}.</p>
       ) : (
-        <ul className="flex flex-col gap-3" aria-label={`Share by category, ${periodName}`}>
+        <ul className="flex flex-col gap-4" aria-label={`Share by category, ${periodName}`}>
           {rows.map((r) => {
             const pct = sum > 0 ? (r.amount / sum) * 100 : 0;
             return (
-              <li key={r.categoryId} className="flex flex-col gap-1">
+              <li key={r.categoryId} className="flex flex-col gap-1.5">
                 <div className="flex items-baseline justify-between gap-4 text-sm">
-                  <span>{r.name}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ background: r.colour }}
+                    />
+                    <span className="truncate">{r.name}</span>
+                  </span>
                   <span className="flex gap-3">
                     <Money minor={display.convert(r.amount)} currency={display.currency} />
-                    <span className="w-12 text-right font-numbers text-muted">{pct.toFixed(1)}%</span>
+                    <span className="w-12 text-right font-numbers text-muted-foreground">
+                      {pct.toFixed(1)}%
+                    </span>
                   </span>
                 </div>
-                <div className="h-2 bg-surface" aria-hidden>
-                  <div className="h-full" style={{ width: `${Math.max(pct, 0)}%`, background: r.colour }} />
+                <div
+                  className="h-2.5 overflow-hidden rounded-full"
+                  style={{ background: `color-mix(in oklch, ${r.colour} 15%, transparent)` }}
+                  aria-hidden
+                >
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${Math.max(pct, 0)}%`, background: r.colour }}
+                  />
                 </div>
               </li>
             );
@@ -348,39 +411,47 @@ function CategoryShare({ data, display }: { data: StatsResponse; display: Displa
   );
 }
 
+const NET_CONFIG = { net: { label: "Net", color: "var(--chart-1)" } } satisfies ChartConfig;
+
 function NetLine({ data, display }: { data: StatsResponse; display: DisplayCurrency }) {
   const rows = data.months.map((m, i) => ({ label: MONTH_LABELS[i], net: display.convert(m.netMinor) }));
+  const net = data.months.reduce((s, m) => s + m.netMinor, 0);
   return (
-    <Section title="Net by month">
-      <div className="h-56" aria-hidden>
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--color-rule)" strokeWidth={1} />
-            <XAxis dataKey="label" tickLine={false} {...AXIS} />
-            <YAxis
-              width={64}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(v: number) => compact(v, display.currency)}
-              {...AXIS}
-            />
-            <Tooltip
-              cursor={{ stroke: "var(--color-faint)" }}
-              content={(props) => <ChartTooltip {...props} currency={display.currency} />}
-            />
-            <Line
-              type="linear"
-              dataKey="net"
-              name="Net"
-              stroke="var(--color-fg)"
-              strokeWidth={2}
-              dot={{ r: 3, fill: "var(--color-fg)", strokeWidth: 0 }}
-              activeDot={{ r: 5, stroke: "var(--color-bg)", strokeWidth: 2 }}
-              isAnimationActive={false}
-            />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
+    <Section
+      title="Net by month"
+      description={
+        <>
+          Net for {data.year}: <Money minor={display.convert(net)} currency={display.currency} signed />
+        </>
+      }
+    >
+      <ChartContainer id="net" config={NET_CONFIG} className="aspect-auto h-60 w-full" aria-hidden>
+        <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} strokeDasharray="3 3" />
+          <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} />
+          <YAxis
+            width={64}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v: number) => compact(v, display.currency)}
+          />
+          <ReferenceLine y={0} stroke="var(--border)" />
+          <ChartTooltip
+            cursor={{ stroke: "var(--border)" }}
+            content={(props) => <MoneyTooltip {...props} currency={display.currency} />}
+          />
+          <Line
+            type="monotone"
+            dataKey="net"
+            name="Net"
+            stroke="var(--color-net)"
+            strokeWidth={2.5}
+            dot={{ r: 3.5, fill: "var(--color-net)", strokeWidth: 0 }}
+            activeDot={{ r: 5, stroke: "var(--background)", strokeWidth: 2 }}
+            isAnimationActive={false}
+          />
+        </LineChart>
+      </ChartContainer>
     </Section>
   );
 }
@@ -389,87 +460,98 @@ function NetLine({ data, display }: { data: StatsResponse; display: DisplayCurre
 function DataTable({ data, display }: { data: StatsResponse; display: DisplayCurrency }) {
   const { convert, currency } = display;
   return (
-    <details className="border-t border-rule pt-4">
-      <summary className="min-h-11 cursor-pointer text-sm font-medium">Show as table</summary>
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
-          <caption className="sr-only">
-            Income, expenses and net by month in {data.year}, in {currency}
-          </caption>
-          <thead>
-            <tr className="border-b border-rule text-left text-muted">
-              <th scope="col" className="py-2 pr-4 font-medium">
-                Month
-              </th>
-              <th scope="col" className="py-2 pr-4 text-right font-medium">
-                Income
-              </th>
-              <th scope="col" className="py-2 pr-4 text-right font-medium">
-                Expenses
-              </th>
-              <th scope="col" className="py-2 text-right font-medium">
-                Net
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.months.map((m, i) => (
-              <tr key={m.month} className="border-b border-rule">
-                <th scope="row" className="py-2 pr-4 text-left font-normal">
-                  {MONTH_NAMES[i]}
-                </th>
-                <td className="py-2 pr-4 text-right">
-                  <Money minor={convert(m.incomeMinor)} currency={currency} />
-                </td>
-                <td className="py-2 pr-4 text-right">
-                  <Money minor={convert(m.expenseMinor)} currency={currency} />
-                </td>
-                <td className="py-2 text-right">
-                  <Money minor={convert(m.netMinor)} currency={currency} signed />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <table className="mt-8 w-full text-sm">
-          <caption className="sr-only">
-            Amounts by category and month in {data.year}, in {currency}
-          </caption>
-          <thead>
-            <tr className="border-b border-rule text-left text-muted">
-              <th scope="col" className="py-2 pr-4 font-medium">
-                Category
-              </th>
-              {MONTH_LABELS.map((label) => (
-                <th key={label} scope="col" className="py-2 pr-4 text-right font-medium">
-                  {label}
-                </th>
+    <Card size="sm">
+      <details className="group/details">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-(--card-spacing) text-sm font-medium">
+          <IconTable aria-hidden size={18} className="text-muted-foreground" />
+          Show as table
+        </summary>
+        <CardContent className="mt-2 flex flex-col gap-8">
+          <Table>
+            <caption className="sr-only">
+              Income, expenses and net by month in {data.year}, in {currency}
+            </caption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">Month</TableHead>
+                <TableHead scope="col" className="text-right">
+                  Income
+                </TableHead>
+                <TableHead scope="col" className="text-right">
+                  Expenses
+                </TableHead>
+                <TableHead scope="col" className="text-right">
+                  Net
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.months.map((m, i) => (
+                <TableRow key={m.month}>
+                  <TableHead scope="row" className="font-normal text-foreground">
+                    {MONTH_NAMES[i]}
+                  </TableHead>
+                  <TableCell className="text-right">
+                    <Money minor={convert(m.incomeMinor)} currency={currency} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Money minor={convert(m.expenseMinor)} currency={currency} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Money minor={convert(m.netMinor)} currency={currency} signed />
+                  </TableCell>
+                </TableRow>
               ))}
-              <th scope="col" className="py-2 text-right font-medium">
-                Total
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.byCategory.map((c) => (
-              <tr key={c.categoryId} className="border-b border-rule">
-                <th scope="row" className="py-2 pr-4 text-left font-normal whitespace-nowrap">
-                  {c.name} <span className="text-muted">({c.type === "expense" ? "expense" : "income"})</span>
-                </th>
-                {c.months.map((v, i) => (
-                  <td key={MONTH_LABELS[i]} className="py-2 pr-4 text-right">
-                    <Money minor={convert(v)} currency={currency} />
-                  </td>
+            </TableBody>
+          </Table>
+
+          <Table>
+            <caption className="sr-only">
+              Amounts by category and month in {data.year}, in {currency}
+            </caption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">Category</TableHead>
+                {MONTH_LABELS.map((label) => (
+                  <TableHead key={label} scope="col" className="text-right">
+                    {label}
+                  </TableHead>
                 ))}
-                <td className="py-2 text-right">
-                  <Money minor={convert(c.totalMinor)} currency={currency} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
+                <TableHead scope="col" className="text-right">
+                  Total
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.byCategory.map((c) => (
+                <TableRow key={c.categoryId}>
+                  <TableHead scope="row" className="font-normal text-foreground">
+                    <span className="flex items-center gap-2">
+                      <span
+                        aria-hidden
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ background: c.colour }}
+                      />
+                      {c.name}{" "}
+                      <span className="text-muted-foreground">
+                        ({c.type === "expense" ? "expense" : "income"})
+                      </span>
+                    </span>
+                  </TableHead>
+                  {c.months.map((v, i) => (
+                    <TableCell key={MONTH_LABELS[i]} className="text-right">
+                      <Money minor={convert(v)} currency={currency} />
+                    </TableCell>
+                  ))}
+                  <TableCell className="text-right font-medium">
+                    <Money minor={convert(c.totalMinor)} currency={currency} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </details>
+    </Card>
   );
 }

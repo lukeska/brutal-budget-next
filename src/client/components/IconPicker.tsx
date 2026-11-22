@@ -1,8 +1,8 @@
 import { ICON_NAMES, isKnownIcon } from "@shared/icons";
-import { useId, useMemo, useState } from "react";
+import { type CSSProperties, useId, useMemo, useState } from "react";
 import { cn } from "../lib/cn";
 import { iconComponent } from "./CategoryIcon";
-import { fieldClass } from "./ui/input";
+import { Input } from "./ui/input";
 
 type IconPickerProps = {
   value: string | null;
@@ -33,13 +33,12 @@ export function IconPicker({ value, onChange, colour, label = "Icon", className 
 
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <input
+      <Input
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search icons"
         aria-label={`Search ${label.toLowerCase()}s`}
-        className={fieldClass}
       />
       <div
         role="radiogroup"
@@ -54,11 +53,19 @@ export function IconPicker({ value, onChange, colour, label = "Icon", className 
               key={n}
               title={words(n)}
               className={cn(
-                "flex aspect-square min-h-10 cursor-pointer items-center justify-center text-muted hover:text-fg",
-                "has-checked:bg-surface has-checked:text-fg has-checked:outline-1 has-checked:outline-fg",
-                "has-focus-visible:outline-2 has-focus-visible:outline-fg",
+                "flex aspect-square min-h-10 cursor-pointer items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                "has-checked:bg-primary/10 has-checked:text-primary has-checked:ring-2 has-checked:ring-primary",
+                "has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
               )}
-              style={selected && colour ? { color: colour } : undefined}
+              style={
+                selected && colour
+                  ? ({
+                      color: colour,
+                      backgroundColor: `color-mix(in oklch, ${colour} 15%, transparent)`,
+                      "--tw-ring-color": colour,
+                    } as CSSProperties)
+                  : undefined
+              }
             >
               <input
                 type="radio"
@@ -73,7 +80,9 @@ export function IconPicker({ value, onChange, colour, label = "Icon", className 
             </label>
           );
         })}
-        {names.length === 0 && <p className="col-span-full py-4 text-sm text-muted">No icon matches.</p>}
+        {names.length === 0 && (
+          <p className="col-span-full py-4 text-sm text-muted-foreground">No icon matches.</p>
+        )}
       </div>
     </div>
   );

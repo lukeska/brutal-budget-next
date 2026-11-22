@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 const alias = {
+  "@": path.resolve(import.meta.dirname, "src/client"),
   "@shared": path.resolve(import.meta.dirname, "src/shared"),
   "@client": path.resolve(import.meta.dirname, "src/client"),
 };

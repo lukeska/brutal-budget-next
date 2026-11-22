@@ -17,6 +17,7 @@
     "noEmit": true,
     "types": ["vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom/vitest"],
     "paths": {
+      "@/*": ["./src/client/*"],
       "@client/*": ["./src/client/*"],
       "@shared/*": ["./src/shared/*"]
     }

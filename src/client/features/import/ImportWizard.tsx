@@ -2,11 +2,27 @@ import { type CurrencyCode, formatMinor } from "@shared/money";
 import type { CategoryNode } from "@shared/schemas/category";
 import { type CsvRow, matchKey } from "@shared/schemas/csv";
 import type { Project } from "@shared/schemas/project";
+import { IconArrowRight, IconCircleCheck, IconFileSpreadsheet, IconHistory } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { type ChangeEvent, type ReactNode, useEffect, useMemo, useState } from "react";
-import { Button } from "../../components/ui/button";
-import { Label } from "../../components/ui/label";
-import { Select } from "../../components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { errorMessage } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { useAccounts } from "../accounts/api";
@@ -55,12 +71,28 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  description,
+  icon,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section className="flex flex-col gap-3 border-t border-rule py-6">
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {children}
-    </section>
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {icon}
+          <h2 className="text-lg font-semibold">{title}</h2>
+        </CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">{children}</CardContent>
+    </Card>
   );
 }
 
@@ -68,19 +100,10 @@ function ProgressBar({ label, done, total }: { label: string; done: number; tota
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted">
-        {label} <span className="font-numbers">{pct}%</span>
+      <p className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+        {label} <span className="font-numbers font-medium text-foreground">{pct}%</span>
       </p>
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={done}
-        className="h-1 w-full bg-surface"
-      >
-        <div className="h-1 bg-fg transition-[width]" style={{ width: `${pct}%` }} />
-      </div>
+      <Progress value={pct} aria-label={label} aria-valuetext={`${done} of ${total}`} />
     </div>
   );
 }
@@ -89,11 +112,16 @@ function ErrorList({ errors }: { errors: RowError[] }) {
   if (errors.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-negative">{plural(errors.length, "row")} can't be imported</p>
-      <ul className="max-h-64 overflow-y-auto border-y border-rule text-sm" aria-label="Rows with errors">
+      <p className="text-sm font-medium text-destructive">{plural(errors.length, "row")} can't be imported</p>
+      <ul
+        className="max-h-64 overflow-y-auto rounded-xl border bg-destructive/5 text-sm"
+        aria-label="Rows with errors"
+      >
         {errors.map((e) => (
-          <li key={e.rowNumber} className="flex gap-3 border-b border-rule py-1.5 last:border-b-0">
-            <span className="font-numbers w-16 shrink-0 text-muted">Row {e.rowNumber}</span>
+          <li key={e.rowNumber} className="flex items-start gap-3 border-b px-3 py-2 last:border-b-0">
+            <Badge variant="destructive" className="font-numbers shrink-0">
+              Row {e.rowNumber}
+            </Badge>
             <span>{e.messages.join("; ")}</span>
           </li>
         ))}
@@ -279,46 +307,60 @@ export function ImportWizard() {
   }, [file, preview]);
 
   return (
-    <div className="flex flex-col">
-      <Section title="Choose a file">
-        <p className="text-sm text-muted">
-          A CSV file with a header row, in the format described in the README (date, type, amount, currency,
-          category, partner and optional columns). Transfers and accounts are never imported.
-        </p>
-        <Label htmlFor="import-file">CSV file</Label>
-        <input
-          id="import-file"
-          type="file"
-          accept=".csv,text/csv"
-          onChange={onFile}
-          disabled={reading || stage.kind === "checking" || stage.kind === "committing"}
-          className="text-sm file:mr-3 file:min-h-11 file:border file:border-rule file:bg-transparent file:px-4 file:text-fg"
-        />
-        {reading && <p className="text-sm text-muted">Reading…</p>}
-        {file?.fileError && <p className="text-negative">{file.fileError}</p>}
+    <div className="flex flex-col gap-6">
+      <Section
+        title="Choose a file"
+        icon={<IconFileSpreadsheet aria-hidden size={20} className="text-primary" />}
+        description="A CSV file with a header row, in the format described in the README (date, type, amount, currency, category, partner and optional columns). Transfers and accounts are never imported."
+      >
+        <Field>
+          <FieldLabel htmlFor="import-file">CSV file</FieldLabel>
+          <Input
+            id="import-file"
+            type="file"
+            accept=".csv,text/csv"
+            onChange={onFile}
+            disabled={reading || stage.kind === "checking" || stage.kind === "committing"}
+            className="cursor-pointer pt-2 file:mr-3 file:h-auto file:cursor-pointer file:text-primary md:pt-1.5"
+          />
+          {reading && <FieldDescription>Reading…</FieldDescription>}
+        </Field>
+        {file?.fileError && <p className="text-sm text-destructive">{file.fileError}</p>}
         {file && !file.fileError && (
-          <p className="text-sm">
-            <span className="font-numbers">{file.rows.length.toLocaleString()}</span> valid rows in{" "}
-            {file.fileName}
+          <p className="flex items-center gap-2 text-sm">
+            <IconCircleCheck aria-hidden size={18} className="shrink-0 text-positive" />
+            <span>
+              <span className="font-numbers font-medium">{file.rows.length.toLocaleString()}</span> valid rows
+              in {file.fileName}
+            </span>
           </p>
         )}
         {file && <ErrorList errors={allErrors} />}
       </Section>
 
       {file && !file.fileError && file.rows.length > 0 && stage.kind !== "done" && (
-        <Section title="Match accounts and partners">
+        <Section
+          title="Match accounts and partners"
+          description="Pick the account and partner each name in the file belongs to."
+        >
           {activeAccounts.length === 0 && (
-            <p className="text-negative">
-              Import never creates accounts. <Link to="/accounts">Add an account</Link> first.
+            <p className="text-sm text-destructive">
+              Import never creates accounts.{" "}
+              <Link to="/accounts" className="underline underline-offset-4">
+                Add an account
+              </Link>{" "}
+              first.
             </p>
           )}
-          <div className="grid gap-4 md:grid-cols-2">
+          <FieldGroup className="grid gap-4 md:grid-cols-2">
             {file.accountNames.map((name, index) => {
               const id = `map-account-${index}`;
               return (
-                <div key={`a-${name}`} className="flex flex-col gap-1">
-                  <Label htmlFor={id}>{name === "" ? "Rows with no account" : `Account “${name}”`}</Label>
-                  <Select
+                <Field key={`a-${name}`}>
+                  <FieldLabel htmlFor={id}>
+                    {name === "" ? "Rows with no account" : `Account “${name}”`}
+                  </FieldLabel>
+                  <NativeSelect
                     id={id}
                     value={accountMap[name] ?? ""}
                     onChange={(e) => {
@@ -333,16 +375,18 @@ export function ImportWizard() {
                         {a.name} ({a.currency})
                       </option>
                     ))}
-                  </Select>
-                </div>
+                  </NativeSelect>
+                </Field>
               );
             })}
             {file.partners.map((value, index) => {
               const id = `map-partner-${index}`;
               return (
-                <div key={`p-${value}`} className="flex flex-col gap-1">
-                  <Label htmlFor={id}>{value === "" ? "Rows with no partner" : `Partner “${value}”`}</Label>
-                  <Select
+                <Field key={`p-${value}`}>
+                  <FieldLabel htmlFor={id}>
+                    {value === "" ? "Rows with no partner" : `Partner “${value}”`}
+                  </FieldLabel>
+                  <NativeSelect
                     id={id}
                     value={partnerMap[value] ?? ""}
                     onChange={(e) => {
@@ -357,11 +401,11 @@ export function ImportWizard() {
                         {p.name}
                       </option>
                     ))}
-                  </Select>
-                </div>
+                  </NativeSelect>
+                </Field>
               );
             })}
-          </div>
+          </FieldGroup>
           {stage.kind === "checking" ? (
             <ProgressBar label="Checking for duplicates" done={stage.done} total={stage.total} />
           ) : (
@@ -388,13 +432,16 @@ export function ImportWizard() {
       )}
 
       {failure && (
-        <p role="alert" className="text-negative">
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
           {failure}
         </p>
       )}
 
       {stage.kind === "done" && (
-        <Section title="Done">
+        <Section title="Done" icon={<IconCircleCheck aria-hidden size={20} className="text-positive" />}>
           <p className="text-lg">
             Imported{" "}
             <span className="font-numbers">{plural(stage.summary.inserted, "entry", "entries")}</span>
@@ -412,9 +459,12 @@ export function ImportWizard() {
             />
           )}
           <div>
-            <Link to="/" className="underline underline-offset-4">
-              Open the month view
-            </Link>
+            <Button asChild>
+              <Link to="/">
+                Open the month view
+                <IconArrowRight aria-hidden />
+              </Link>
+            </Button>
           </div>
         </Section>
       )}
@@ -443,16 +493,26 @@ function Preview(props: {
 
   return (
     <Section title="Preview">
-      <dl className="grid grid-cols-3 gap-4" aria-label="Import summary">
+      <dl className="grid grid-cols-3 gap-3" aria-label="Import summary">
         {[
           ["New", fresh],
           ["Already imported", rows.length - fresh],
           ["Errors", errorCount],
         ].map(([label, n]) => (
-          <div key={label} className="flex flex-col">
-            <dt className="text-sm text-muted">{label}</dt>
+          <div
+            key={label}
+            className={cn(
+              "flex flex-col gap-1 rounded-xl bg-muted/60 px-3 py-3",
+              label === "Errors" && Number(n) > 0 && "bg-destructive/10",
+            )}
+          >
+            <dt className="text-xs text-muted-foreground sm:text-sm">{label}</dt>
             <dd
-              className={cn("font-numbers text-3xl", label === "Errors" && Number(n) > 0 && "text-negative")}
+              className={cn(
+                "font-numbers text-2xl font-semibold sm:text-3xl",
+                label === "New" && Number(n) > 0 && "text-primary",
+                label === "Errors" && Number(n) > 0 && "text-destructive",
+              )}
             >
               {Number(n).toLocaleString()}
             </dd>
@@ -461,27 +521,39 @@ function Preview(props: {
       </dl>
 
       {(names.categories.length > 0 || names.subcategories.length > 0 || names.projects.length > 0) && (
-        <div className="flex flex-col gap-1 text-sm">
-          <p className="text-muted">Will be created:</p>
-          {names.categories.length > 0 && <p>Categories: {names.categories.join(", ")}</p>}
-          {names.subcategories.length > 0 && <p>Subcategories: {names.subcategories.join(", ")}</p>}
-          {names.projects.length > 0 && <p>Projects: {names.projects.join(", ")}</p>}
+        <div className="flex flex-col gap-1 rounded-xl border border-dashed px-4 py-3 text-sm">
+          <p className="font-medium">Will be created:</p>
+          {names.categories.length > 0 && (
+            <p>
+              <span className="text-muted-foreground">Categories:</span> {names.categories.join(", ")}
+            </p>
+          )}
+          {names.subcategories.length > 0 && (
+            <p>
+              <span className="text-muted-foreground">Subcategories:</span> {names.subcategories.join(", ")}
+            </p>
+          )}
+          {names.projects.length > 0 && (
+            <p>
+              <span className="text-muted-foreground">Projects:</span> {names.projects.join(", ")}
+            </p>
+          )}
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-muted">
-            <tr className="border-b border-rule">
-              <th className="py-1.5 pr-3 font-normal">Row</th>
-              <th className="py-1.5 pr-3 font-normal">Date</th>
-              <th className="py-1.5 pr-3 font-normal">Category</th>
-              <th className="py-1.5 pr-3 font-normal">Notes</th>
-              <th className="py-1.5 pr-3 text-right font-normal">Amount</th>
-              <th className="py-1.5 font-normal">Status</th>
-            </tr>
-          </thead>
-          <tbody>
+      <div className="-mx-(--card-spacing) sm:mx-0 sm:overflow-hidden sm:rounded-xl sm:border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Row</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead>Category</TableHead>
+              <TableHead>Notes</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.slice(0, PREVIEW_LIMIT).map((r) => {
               const path = r.categoryPath.child
                 ? `${r.categoryPath.parent} › ${r.categoryPath.child}`
@@ -489,39 +561,49 @@ function Preview(props: {
               const isNew = newKeys.has(matchKey(r.categoryPath.parent)) || newKeys.has(matchKey(path));
               const dup = existing.has(r.rowNumber);
               return (
-                <tr key={r.rowNumber} className={cn("border-b border-rule", dup && "text-muted")}>
-                  <td className="font-numbers py-1.5 pr-3">{r.rowNumber}</td>
-                  <td className="font-numbers py-1.5 pr-3">{r.date}</td>
-                  <td className={cn("py-1.5 pr-3", isNew && "font-semibold")}>
+                <TableRow key={r.rowNumber} className={cn(dup && "text-muted-foreground")}>
+                  <TableCell className="font-numbers text-muted-foreground">{r.rowNumber}</TableCell>
+                  <TableCell className="font-numbers">{r.date}</TableCell>
+                  <TableCell className={cn(isNew && "font-medium")}>
                     {path}
-                    {isNew && <span className="ml-1 text-xs text-muted">new</span>}
-                  </td>
-                  <td className="py-1.5 pr-3">{r.notes}</td>
-                  <td className="font-numbers py-1.5 pr-3 text-right">
+                    {isNew && (
+                      <Badge variant="secondary" className="ml-2">
+                        new
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="max-w-56 truncate">{r.notes}</TableCell>
+                  <TableCell
+                    className={cn(
+                      "font-numbers text-right",
+                      !dup && (r.type === "income" ? "text-positive" : "text-destructive"),
+                    )}
+                  >
                     {r.type === "income" ? "+" : "−"}
                     {formatMinor(r.amountMinor, r.currency)}
-                  </td>
-                  <td className="py-1.5">{dup ? "Already imported" : "New"}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={dup ? "outline" : "default"}>{dup ? "Already imported" : "New"}</Badge>
+                  </TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
-        {rows.length > PREVIEW_LIMIT && (
-          <p className="pt-2 text-sm text-muted">and {plural(rows.length - PREVIEW_LIMIT, "more row")}</p>
-        )}
+          </TableBody>
+        </Table>
       </div>
+      {rows.length > PREVIEW_LIMIT && (
+        <p className="text-sm text-muted-foreground">and {plural(rows.length - PREVIEW_LIMIT, "more row")}</p>
+      )}
 
       {errorCount > 0 && (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
+        <Field orientation="horizontal">
+          <Checkbox
+            id="skip-invalid"
             checked={props.skipInvalid}
-            onChange={(e) => props.onSkipInvalid(e.target.checked)}
-            className="size-4"
+            onCheckedChange={(checked) => props.onSkipInvalid(checked === true)}
           />
-          Skip invalid rows
-        </label>
+          <FieldLabel htmlFor="skip-invalid">Skip invalid rows</FieldLabel>
+        </Field>
       )}
 
       {committing ? (
@@ -559,62 +641,71 @@ function ImportHistory() {
 
   if (batches.length === 0) return null;
   return (
-    <Section title="Import history">
-      <ul className="flex flex-col">
+    <Section
+      title="Import history"
+      icon={<IconHistory aria-hidden size={20} className="text-muted-foreground" />}
+    >
+      <ul className="flex flex-col divide-y rounded-xl border">
         {batches.map((b) => (
-          <li key={b.id} className="flex flex-col gap-2 border-b border-rule py-3 last:border-b-0">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="truncate">{b.fileName}</p>
-                <p className="text-sm text-muted">
-                  {new Date(b.createdAt).toLocaleString()} ·{" "}
-                  <span className="font-numbers">{plural(b.entryCount, "entry", "entries")}</span>
-                </p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => askUndo(b.id)} disabled={undo.isPending}>
-                Undo
-              </Button>
+          <li key={b.id} className="flex items-center justify-between gap-4 px-4 py-3">
+            <div className="min-w-0">
+              <p className="truncate font-medium">{b.fileName}</p>
+              <p className="text-sm text-muted-foreground">
+                {new Date(b.createdAt).toLocaleString()} ·{" "}
+                <span className="font-numbers">{plural(b.entryCount, "entry", "entries")}</span>
+              </p>
             </div>
-            {confirming?.id === b.id && (
-              <div
-                className="flex flex-col gap-2 border-l-2 border-negative pl-3"
-                role="alertdialog"
-                aria-label="Undo import"
-              >
-                <p>This deletes {plural(confirming.entryCount, "entry", "entries")} from this import.</p>
-                {confirming.editedCount > 0 && (
-                  <p className="text-negative">
-                    {plural(confirming.editedCount, "entry", "entries")} edited since import
-                  </p>
-                )}
-                {confirming.reconciledCount > 0 && (
-                  <p className="text-negative">
-                    {plural(confirming.reconciledCount, "entry", "entries")} on or before a reconciliation
-                  </p>
-                )}
-                <div className="flex gap-2">
-                  <Button
-                    variant="danger"
-                    onClick={() =>
-                      undo.mutate(b.id, {
-                        onSuccess: () => setConfirming(null),
-                        onError: (err) => setError(errorMessage(err)),
-                      })
-                    }
-                    disabled={undo.isPending}
-                  >
-                    Undo import
-                  </Button>
-                  <Button variant="ghost" onClick={() => setConfirming(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            )}
+            <Button variant="outline" size="sm" onClick={() => askUndo(b.id)} disabled={undo.isPending}>
+              Undo
+            </Button>
           </li>
         ))}
       </ul>
-      {error && <p className="text-negative">{error}</p>}
+      {error && !confirming && <p className="text-sm text-destructive">{error}</p>}
+
+      <AlertDialog
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Undo import</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes {plural(confirming?.entryCount ?? 0, "entry", "entries")} from this import.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {confirming && (confirming.editedCount > 0 || confirming.reconciledCount > 0 || error) && (
+            <div className="flex flex-col gap-1 text-sm text-destructive">
+              {confirming.editedCount > 0 && (
+                <p>{plural(confirming.editedCount, "entry", "entries")} edited since import</p>
+              )}
+              {confirming.reconciledCount > 0 && (
+                <p>{plural(confirming.reconciledCount, "entry", "entries")} on or before a reconciliation</p>
+              )}
+              {error && <p>{error}</p>}
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!confirming) return;
+                setError(null);
+                undo.mutate(confirming.id, {
+                  onSuccess: () => setConfirming(null),
+                  onError: (err) => setError(errorMessage(err)),
+                });
+              }}
+              disabled={undo.isPending}
+            >
+              Undo import
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Section>
   );
 }

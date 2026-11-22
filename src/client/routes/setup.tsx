@@ -1,9 +1,19 @@
 import { DEFAULT_ARGON2 } from "@shared/auth";
 import { CURRENCIES, CURRENCY_CODES, type CurrencyCode, parseAmount } from "@shared/money";
 import { isTimeZone, type SetupRequest, type SetupStatus } from "@shared/setup";
+import { IconAlertCircle, IconArrowLeft, IconCircleCheck } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { Brand } from "@/components/layout/Brand";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { deriveKey, newSalt } from "../features/auth/derive-key";
 import { meQueryKey } from "../features/auth/use-me";
 import { ApiError, api } from "../lib/api";
@@ -63,27 +73,48 @@ function submitErrorMessage(err: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-const inputClass =
-  "min-h-11 border-b border-rule bg-transparent py-2 text-lg text-fg outline-none focus:border-fg";
-const primaryButton = "min-h-11 flex-1 bg-fg px-4 py-3 text-base font-medium text-bg disabled:opacity-50";
-const secondaryButton = "min-h-11 border border-rule px-4 py-3 text-base text-fg disabled:opacity-50";
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** A labelled control with an optional hint; the control gets the id and describedby to wire up. */
+function SetupField({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: (id: string, describedBy: string | undefined) => ReactNode;
+}) {
+  const id = useId();
+  const hintId = `${id}-hint`;
   return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control is passed in as children, inside the label
-    <label className="flex flex-col gap-1 text-sm text-muted">
-      {label}
-      {children}
-      {hint && <span className="text-xs text-faint">{hint}</span>}
-    </label>
+    <Field className="gap-2">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {children(id, hint ? hintId : undefined)}
+      {hint && <FieldDescription id={hintId}>{hint}</FieldDescription>}
+    </Field>
+  );
+}
+
+function Alert({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-2xl bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <IconAlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <p className="min-w-0 break-words">{children}</p>
+    </div>
   );
 }
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-10 sm:px-6">
-      <h1 className="font-numbers text-4xl font-semibold tracking-tight">Brutal Budget</h1>
-      {children}
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-muted/40 px-4 py-10">
+      <div className="flex w-full max-w-md flex-col gap-6">
+        <h1 className="flex justify-center">
+          <Brand />
+        </h1>
+        {children}
+      </div>
     </main>
   );
 }
@@ -98,7 +129,14 @@ function SetupPage() {
   if (status.isPending) {
     return (
       <Shell>
-        <p className="mt-10 text-muted">Loading…</p>
+        <Card>
+          <CardContent className="flex flex-col gap-4">
+            <span className="sr-only">Loading…</span>
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="h-11 w-full rounded-4xl" />
+            <Skeleton className="h-11 w-full rounded-4xl" />
+          </CardContent>
+        </Card>
       </Shell>
     );
   }
@@ -106,30 +144,57 @@ function SetupPage() {
     const err = status.error;
     return (
       <Shell>
-        <p role="alert" className="mt-10 text-negative">
-          {err instanceof ApiError && err.code === "misconfigured"
-            ? misconfiguredMessage(err)
-            : "Couldn't reach the server. Reload to try again."}
-        </p>
+        <Card>
+          <CardContent>
+            <Alert>
+              {err instanceof ApiError && err.code === "misconfigured"
+                ? misconfiguredMessage(err)
+                : "Couldn't reach the server. Reload to try again."}
+            </Alert>
+          </CardContent>
+        </Card>
       </Shell>
     );
   }
   if (!status.data.needsSetup) {
     return (
       <Shell>
-        <p className="mt-10 text-lg">This household is already set up.</p>
-        <Link to="/login" className={`${primaryButton} mt-6 text-center`}>
-          Log in
-        </Link>
+        <Card>
+          <CardHeader className="text-center">
+            <div className="mx-auto mb-1 flex size-12 items-center justify-center rounded-full bg-positive/10 text-positive">
+              <IconCircleCheck className="size-6" aria-hidden="true" />
+            </div>
+            <CardTitle className="text-lg">This household is already set up.</CardTitle>
+          </CardHeader>
+          <CardFooter>
+            <Button asChild size="lg" className="w-full text-base">
+              <Link to="/login">Log in</Link>
+            </Button>
+          </CardFooter>
+        </Card>
       </Shell>
     );
   }
   return <Wizard />;
 }
 
+const STEP_TITLE: Record<Step, string> = {
+  token: "Setup token",
+  household: "Household",
+  partner1: "Partner 1 (you)",
+  partner2: "Partner 2",
+  account: "First account",
+  categories: "Categories",
+};
+
+const STEP_DESCRIPTION: Partial<Record<Step, string>> = {
+  token: "The SETUP_TOKEN secret you chose when deploying. It proves this deployment is yours.",
+};
+
 function Wizard() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const checkboxId = useId();
   const [step, setStep] = useState<Step>("token");
   const [token, setToken] = useState("");
   const [baseCurrency, setBaseCurrency] = useState<CurrencyCode>("EUR");
@@ -222,208 +287,245 @@ function Wizard() {
     void submit();
   }
 
+  const description = STEP_DESCRIPTION[step];
+
   return (
     <Shell>
-      <p className="mt-2 text-sm text-muted">
-        First-run setup · step <span className="font-numbers">{index + 1}</span> of{" "}
-        <span className="font-numbers">{STEPS.length}</span>
-      </p>
-      <form className="mt-8 flex flex-col gap-5" onSubmit={onSubmit}>
-        {step === "token" && (
-          <>
-            <h2 className="text-xl font-semibold">Setup token</h2>
-            <p className="text-sm text-muted">
-              The SETUP_TOKEN secret you chose when deploying. It proves this deployment is yours.
-            </p>
-            <Field label="Setup token">
-              <input
-                className={`${inputClass} font-mono`}
-                type="password"
-                autoComplete="off"
-                required
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-            </Field>
-          </>
-        )}
+      <Card>
+        <form className="contents" onSubmit={onSubmit}>
+          <CardHeader className="gap-3">
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-muted-foreground">
+                First-run setup · step <span className="font-numbers">{index + 1}</span> of{" "}
+                <span className="font-numbers">{STEPS.length}</span>
+              </p>
+              <Progress value={((index + 1) / STEPS.length) * 100} aria-hidden="true" className="h-2" />
+            </div>
+            <h2 className="pt-2 font-heading text-xl font-semibold tracking-tight">{STEP_TITLE[step]}</h2>
+            {description && <CardDescription>{description}</CardDescription>}
+          </CardHeader>
 
-        {step === "household" && (
-          <>
-            <h2 className="text-xl font-semibold">Household</h2>
-            <Field label="Base currency" hint="All totals are shown in this currency. It can't change later.">
-              <select
-                className={inputClass}
-                value={baseCurrency}
-                onChange={(e) => setBaseCurrency(e.target.value as CurrencyCode)}
+          <CardContent>
+            <FieldGroup className="gap-5">
+              {step === "token" && (
+                <SetupField label="Setup token">
+                  {(id, describedBy) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      className="font-mono"
+                      type="password"
+                      autoComplete="off"
+                      required
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                    />
+                  )}
+                </SetupField>
+              )}
+
+              {step === "household" && (
+                <>
+                  <SetupField
+                    label="Base currency"
+                    hint="All totals are shown in this currency. It can't change later."
+                  >
+                    {(id, describedBy) => (
+                      <NativeSelect
+                        id={id}
+                        aria-describedby={describedBy}
+                        value={baseCurrency}
+                        onChange={(e) => setBaseCurrency(e.target.value as CurrencyCode)}
+                      >
+                        {CURRENCY_CODES.map((code) => (
+                          <option key={code} value={code}>
+                            {code} · {CURRENCIES[code].name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    )}
+                  </SetupField>
+                  <SetupField label="Time zone" hint="Decides when a new day starts for the household.">
+                    {(id, describedBy) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        required
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                      />
+                    )}
+                  </SetupField>
+                </>
+              )}
+
+              {(step === "partner1" || step === "partner2") && (
+                <PartnerStep
+                  key={step}
+                  partner={partners[step === "partner1" ? 0 : 1]}
+                  onChange={(patch) => updatePartner(step === "partner1" ? 0 : 1, patch)}
+                />
+              )}
+
+              {step === "account" && (
+                <>
+                  <SetupField label="Account name" hint="For example: Joint account, Cash, Savings.">
+                    {(id, describedBy) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        required
+                        maxLength={100}
+                        value={accountName}
+                        onChange={(e) => setAccountName(e.target.value)}
+                      />
+                    )}
+                  </SetupField>
+                  <SetupField label="Currency" hint="An account's currency can't change once it has entries.">
+                    {(id, describedBy) => (
+                      <NativeSelect
+                        id={id}
+                        aria-describedby={describedBy}
+                        value={currency}
+                        onChange={(e) => setAccountCurrency(e.target.value as CurrencyCode)}
+                      >
+                        {CURRENCY_CODES.map((code) => (
+                          <option key={code} value={code}>
+                            {code} · {CURRENCIES[code].name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    )}
+                  </SetupField>
+                  <SetupField
+                    label={`Opening balance (${CURRENCIES[currency].symbol})`}
+                    hint="Use a minus sign for a debt."
+                  >
+                    {(id, describedBy) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        className="h-16 rounded-3xl px-5 font-numbers text-3xl font-semibold md:h-16 md:text-3xl"
+                        inputMode="decimal"
+                        required
+                        value={opening}
+                        onChange={(e) => setOpening(e.target.value)}
+                      />
+                    )}
+                  </SetupField>
+                </>
+              )}
+
+              {step === "categories" && (
+                <>
+                  <Field
+                    orientation="horizontal"
+                    className="min-h-11 rounded-2xl border bg-input/20 px-4 py-3"
+                  >
+                    <Checkbox
+                      id={checkboxId}
+                      checked={addDefaultCategories}
+                      onCheckedChange={(checked) => setAddDefaultCategories(checked === true)}
+                    />
+                    <FieldLabel htmlFor={checkboxId} className="text-base font-normal">
+                      Add default expense and income categories
+                    </FieldLabel>
+                  </Field>
+                  <FieldDescription>You can edit, add or archive categories later.</FieldDescription>
+                </>
+              )}
+
+              {error && <Alert>{error}</Alert>}
+            </FieldGroup>
+          </CardContent>
+
+          <CardFooter className="gap-3">
+            {index > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={busy !== null}
+                onClick={() => go(STEPS[index - 1] ?? "token")}
               >
-                {CURRENCY_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {code} · {CURRENCIES[code].name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Time zone" hint="Decides when a new day starts for the household.">
-              <input
-                className={inputClass}
-                required
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-              />
-            </Field>
-          </>
-        )}
-
-        {(step === "partner1" || step === "partner2") && (
-          <PartnerStep
-            key={step}
-            title={step === "partner1" ? "Partner 1 (you)" : "Partner 2"}
-            partner={partners[step === "partner1" ? 0 : 1]}
-            onChange={(patch) => updatePartner(step === "partner1" ? 0 : 1, patch)}
-          />
-        )}
-
-        {step === "account" && (
-          <>
-            <h2 className="text-xl font-semibold">First account</h2>
-            <Field label="Account name" hint="For example: Joint account, Cash, Savings.">
-              <input
-                className={inputClass}
-                required
-                maxLength={100}
-                value={accountName}
-                onChange={(e) => setAccountName(e.target.value)}
-              />
-            </Field>
-            <Field label="Currency" hint="An account's currency can't change once it has entries.">
-              <select
-                className={inputClass}
-                value={currency}
-                onChange={(e) => setAccountCurrency(e.target.value as CurrencyCode)}
-              >
-                {CURRENCY_CODES.map((code) => (
-                  <option key={code} value={code}>
-                    {code} · {CURRENCIES[code].name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field
-              label={`Opening balance (${CURRENCIES[currency].symbol})`}
-              hint="Use a minus sign for a debt."
-            >
-              <input
-                className={`${inputClass} font-numbers text-4xl`}
-                inputMode="decimal"
-                required
-                value={opening}
-                onChange={(e) => setOpening(e.target.value)}
-              />
-            </Field>
-          </>
-        )}
-
-        {step === "categories" && (
-          <>
-            <h2 className="text-xl font-semibold">Categories</h2>
-            <label className="flex min-h-11 items-center gap-3 text-base">
-              <input
-                type="checkbox"
-                className="size-5 accent-fg"
-                checked={addDefaultCategories}
-                onChange={(e) => setAddDefaultCategories(e.target.checked)}
-              />
-              Add default expense and income categories
-            </label>
-            <p className="text-sm text-muted">You can edit, add or archive categories later.</p>
-          </>
-        )}
-
-        {error && (
-          <p role="alert" className="text-sm text-negative">
-            {error}
-          </p>
-        )}
-
-        <div className="mt-4 flex gap-3">
-          {index > 0 && (
-            <button
-              type="button"
-              className={secondaryButton}
-              disabled={busy !== null}
-              onClick={() => go(STEPS[index - 1] ?? "token")}
-            >
-              Back
-            </button>
-          )}
-          <button type="submit" className={primaryButton} disabled={busy !== null}>
-            {busy === "securing"
-              ? "Securing passwords…"
-              : busy === "saving"
-                ? "Setting up…"
-                : step === "categories"
-                  ? "Finish setup"
-                  : "Next"}
-          </button>
-        </div>
-      </form>
+                <IconArrowLeft data-icon="inline-start" aria-hidden="true" />
+                Back
+              </Button>
+            )}
+            <Button type="submit" size="lg" className="flex-1 text-base" disabled={busy !== null}>
+              {busy === "securing"
+                ? "Securing passwords…"
+                : busy === "saving"
+                  ? "Setting up…"
+                  : step === "categories"
+                    ? "Finish setup"
+                    : "Next"}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
     </Shell>
   );
 }
 
 function PartnerStep({
-  title,
   partner,
   onChange,
 }: {
-  title: string;
   partner: Partner;
   onChange: (patch: Partial<Partner>) => void;
 }) {
   return (
     <>
-      <h2 className="text-xl font-semibold">{title}</h2>
-      <Field label="Name">
-        <input
-          className={inputClass}
-          required
-          maxLength={100}
-          autoComplete="off"
-          value={partner.name}
-          onChange={(e) => onChange({ name: e.target.value })}
-        />
-      </Field>
-      <Field label="Email">
-        <input
-          className={inputClass}
-          type="email"
-          required
-          autoComplete="off"
-          value={partner.email}
-          onChange={(e) => onChange({ email: e.target.value })}
-        />
-      </Field>
-      <Field label="Password" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
-        <input
-          className={inputClass}
-          type="password"
-          required
-          autoComplete="new-password"
-          value={partner.password}
-          onChange={(e) => onChange({ password: e.target.value })}
-        />
-      </Field>
-      <Field label="Repeat password">
-        <input
-          className={inputClass}
-          type="password"
-          required
-          autoComplete="new-password"
-          value={partner.confirm}
-          onChange={(e) => onChange({ confirm: e.target.value })}
-        />
-      </Field>
+      <SetupField label="Name">
+        {(id) => (
+          <Input
+            id={id}
+            required
+            maxLength={100}
+            autoComplete="off"
+            value={partner.name}
+            onChange={(e) => onChange({ name: e.target.value })}
+          />
+        )}
+      </SetupField>
+      <SetupField label="Email">
+        {(id) => (
+          <Input
+            id={id}
+            type="email"
+            required
+            autoComplete="off"
+            value={partner.email}
+            onChange={(e) => onChange({ email: e.target.value })}
+          />
+        )}
+      </SetupField>
+      <SetupField label="Password" hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}>
+        {(id, describedBy) => (
+          <Input
+            id={id}
+            aria-describedby={describedBy}
+            type="password"
+            required
+            autoComplete="new-password"
+            value={partner.password}
+            onChange={(e) => onChange({ password: e.target.value })}
+          />
+        )}
+      </SetupField>
+      <SetupField label="Repeat password">
+        {(id) => (
+          <Input
+            id={id}
+            type="password"
+            required
+            autoComplete="new-password"
+            value={partner.confirm}
+            onChange={(e) => onChange({ confirm: e.target.value })}
+          />
+        )}
+      </SetupField>
     </>
   );
 }

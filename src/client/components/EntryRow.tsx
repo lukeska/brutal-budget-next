@@ -1,6 +1,6 @@
 import { formatMinor } from "@shared/money";
 import type { MonthEntry } from "@shared/schemas/month";
-import { IconArrowsRightLeft, IconScale } from "@tabler/icons-react";
+import { IconArrowsRightLeft, IconScale, IconTrash } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { type PointerEvent, useRef, useState } from "react";
 import { openEdit } from "../drawer/store";
@@ -44,12 +44,15 @@ function Leading({ entry }: { entry: MonthEntry }) {
   if (entry.kind === "transfer" || entry.kind === "adjustment") {
     const Glyph = entry.kind === "transfer" ? IconArrowsRightLeft : IconScale;
     return (
-      <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center bg-surface">
-        <Glyph size={20} stroke={1.5} />
+      <span
+        aria-hidden="true"
+        className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+      >
+        <Glyph size={20} stroke={1.75} />
       </span>
     );
   }
-  return <CategoryIcon icon={entry.categoryIcon ?? ""} colour={entry.categoryColour} />;
+  return <CategoryIcon icon={entry.categoryIcon ?? ""} colour={entry.categoryColour} className="size-10" />;
 }
 
 function RowBody({ entry }: { entry: MonthEntry }) {
@@ -57,22 +60,22 @@ function RowBody({ entry }: { entry: MonthEntry }) {
   return (
     <>
       <Leading entry={entry} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{title(entry)}</span>
-        {detail && <span className="truncate text-sm text-muted">{detail}</span>}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate font-medium">{title(entry)}</span>
+        {detail && <span className="truncate text-sm text-muted-foreground">{detail}</span>}
       </span>
       <span
         title={entry.userName}
-        className="inline-flex size-6 shrink-0 items-center justify-center border border-rule text-xs text-muted"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-[0.6875rem] font-semibold text-secondary-foreground"
       >
         <span aria-hidden="true">{entry.userName.slice(0, 1).toUpperCase()}</span>
         <span className="sr-only">{entry.userName}</span>
       </span>
       <span
         className={cn(
-          "shrink-0 text-right font-numbers whitespace-nowrap",
-          entry.kind === "income" && "text-fg",
-          entry.kind !== "income" && entry.kind !== "expense" && "text-muted",
+          "shrink-0 text-right font-numbers font-medium whitespace-nowrap",
+          entry.kind === "income" && "text-positive",
+          entry.kind !== "income" && entry.kind !== "expense" && "text-muted-foreground",
         )}
       >
         {entryAmountText(entry)}
@@ -81,7 +84,8 @@ function RowBody({ entry }: { entry: MonthEntry }) {
   );
 }
 
-const ROW = "relative flex w-full items-center gap-3 bg-bg px-1 py-3 text-left";
+const ROW =
+  "relative flex w-full items-center gap-3 bg-card px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none";
 
 /**
  * One entry in a list. Tapping opens it in the drawer (adjustments go to their account instead).
@@ -101,7 +105,7 @@ export function EntryRow({
 
   if (entry.kind === "adjustment") {
     return (
-      <li className="border-b border-rule">
+      <li>
         <Link to="/accounts/$accountId" params={{ accountId: entry.accountId }} className={ROW}>
           <RowBody entry={entry} />
         </Link>
@@ -158,12 +162,13 @@ export function EntryRow({
   };
 
   return (
-    <li className="relative overflow-hidden border-b border-rule">
+    <li className="relative overflow-hidden">
       {offset !== 0 && (
         <span
           aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-end bg-negative pr-4 text-sm font-medium text-bg"
+          className="absolute inset-0 flex items-center justify-end gap-2 bg-destructive pr-5 text-sm font-semibold text-primary-foreground"
         >
+          <IconTrash size={18} />
           Delete
         </span>
       )}

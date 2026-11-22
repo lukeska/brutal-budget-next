@@ -1,16 +1,18 @@
 import { type CurrencyCode, minorToDecimalString, parseAmount } from "@shared/money";
 import { CONFLICT_MESSAGE, type Entry, NOTES_MAX, type ValidationIssue } from "@shared/schemas/entry";
+import { IconAlertCircle, IconChevronDown, IconInfoCircle, IconWifiOff } from "@tabler/icons-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from "react";
-import { Button } from "../components/ui/button";
-import { fieldClass, Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
-import { Select } from "../components/ui/select";
-import { Sheet } from "../components/ui/sheet";
-import { toast } from "../components/ui/toast";
+import { FormSheet } from "@/components/FormSheet";
+import { Button } from "@/components/ui/button";
+import { FieldError, FieldGroup, FieldLabel, Field as UiField } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "@/components/ui/toast";
 import { useCreateEntry, useDeleteEntry, useEntry, useUpdateEntry } from "../features/entries/api";
 import { useProjects } from "../features/projects/api";
 import { ApiError, errorMessage } from "../lib/api";
-import { cn } from "../lib/cn";
 import { useOnline } from "../lib/online";
 import { AmountField } from "./AmountField";
 import { CategoryPicker } from "./CategoryPicker";
@@ -88,18 +90,40 @@ function OpenEntryDrawer({ drawer }: { drawer: Extract<DrawerState, { open: true
 
   let body: ReactNode;
   if (editing && entry?.kind === "adjustment") {
-    body = <p className="text-muted">Adjustments are changed from the account's reconciliation.</p>;
+    body = (
+      <div className="flex items-start gap-3 rounded-2xl bg-muted p-4 text-sm text-muted-foreground">
+        <IconInfoCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <p>Adjustments are changed from the account's reconciliation.</p>
+      </div>
+    );
   } else if (editing && entryQuery.isError) {
-    body = <p className="text-negative">Couldn't load this entry.</p>;
+    body = (
+      <div className="flex items-start gap-3 rounded-2xl bg-destructive/10 p-4 text-sm text-destructive">
+        <IconAlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <p>Couldn't load this entry.</p>
+      </div>
+    );
   } else if (!form) {
-    body = <p className="text-muted">Loading…</p>;
+    body = (
+      <div className="flex flex-col gap-5">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="h-10 w-full rounded-4xl" />
+        <Skeleton className="h-20 w-full rounded-3xl" />
+        <Skeleton className="h-11 w-full rounded-4xl" />
+        <div className="flex flex-wrap gap-2">
+          <Skeleton className="h-11 w-24 rounded-full" />
+          <Skeleton className="h-11 w-28 rounded-full" />
+          <Skeleton className="h-11 w-20 rounded-full" />
+        </div>
+      </div>
+    );
   }
 
   if (body || !form) {
     return (
-      <Sheet open onClose={cancel} title={editing && entry?.kind === "adjustment" ? "Adjustment" : title}>
+      <FormSheet open onClose={cancel} title={editing && entry?.kind === "adjustment" ? "Adjustment" : title}>
         {body}
-      </Sheet>
+      </FormSheet>
     );
   }
 
@@ -344,31 +368,42 @@ function EntryFormSheet({
   const activeProjects = (projects.data ?? []).filter((p) => !p.archived || p.id === form.projectId);
 
   const footer = (
-    <div className="flex flex-col gap-2">
-      {!online && <p className="text-sm text-negative">{OFFLINE_MESSAGE}</p>}
+    <div className="flex w-full flex-col gap-2">
+      {!online && (
+        <Notice icon={<IconWifiOff className="size-4 shrink-0" aria-hidden="true" />}>
+          {OFFLINE_MESSAGE}
+        </Notice>
+      )}
       {problem?.type === "network" && (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-negative">{NETWORK_MESSAGE}</p>
-          <Button variant="outline" size="sm" onClick={() => void submit(true)} disabled={pending}>
-            Retry
-          </Button>
-        </div>
+        <Notice
+          action={
+            <Button variant="outline" size="sm" onClick={() => void submit(true)} disabled={pending}>
+              Retry
+            </Button>
+          }
+        >
+          {NETWORK_MESSAGE}
+        </Notice>
       )}
       {problem?.type === "conflict" && (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-negative">{CONFLICT_MESSAGE}</p>
-          {editing && (
-            <Button variant="outline" size="sm" onClick={() => void reload()}>
-              Reload
-            </Button>
-          )}
-        </div>
+        <Notice
+          action={
+            editing && (
+              <Button variant="outline" size="sm" onClick={() => void reload()}>
+                Reload
+              </Button>
+            )
+          }
+        >
+          {CONFLICT_MESSAGE}
+        </Notice>
       )}
-      {problem?.type === "other" && <p className="text-sm text-negative">{problem.message}</p>}
+      {problem?.type === "other" && <Notice>{problem.message}</Notice>}
       <div className="flex items-center gap-2">
         {editing && entry && (
           <Button
-            variant="danger"
+            variant="destructive"
+            size="lg"
             onClick={() => {
               remove.mutate(entry);
               onDeleted();
@@ -377,7 +412,7 @@ function EntryFormSheet({
             Delete
           </Button>
         )}
-        <Button type="submit" form={formId} className="flex-1" disabled={!canSave}>
+        <Button type="submit" form={formId} size="lg" className="flex-1 text-base" disabled={!canSave}>
           {pending ? "Saving…" : "Save"}
         </Button>
       </div>
@@ -385,7 +420,7 @@ function EntryFormSheet({
   );
 
   return (
-    <Sheet open onClose={onCancel} title={title} footer={footer}>
+    <FormSheet open onClose={onCancel} title={title} footer={footer}>
       <form
         id={formId}
         noValidate
@@ -394,151 +429,156 @@ function EntryFormSheet({
           event.preventDefault();
           void submit();
         }}
-        className="flex flex-col gap-5"
       >
-        {!editing && <TypeSwitch value={form.kind} onChange={setKind} />}
+        <FieldGroup className="gap-6">
+          {!editing && <TypeSwitch value={form.kind} onChange={setKind} />}
 
-        <AmountField
-          label="Amount"
-          large
-          autoFocus
-          value={form.amount}
-          onChange={(amount) => set({ amount })}
-          error={errors.amountMinor}
-          currency={form.kind === "transfer" ? (accountCurrency ?? form.currency) : form.currency}
-          onCurrencyChange={form.kind === "transfer" ? undefined : (currency) => set({ currency })}
-        />
-
-        <Field label={form.kind === "transfer" ? "From" : "Account"} error={errors.accountId}>
-          {(id, describedBy) => (
-            <Select
-              id={id}
-              aria-describedby={describedBy}
-              aria-invalid={errors.accountId ? true : undefined}
-              value={form.accountId}
-              onChange={(e) => set(accountChange(e.target.value))}
-            >
-              {form.accountId === "" && <option value="">Choose an account</option>}
-              {accountOptions(form.accountId)}
-            </Select>
-          )}
-        </Field>
-
-        {showAccountAmount && accountCurrency && (
           <AmountField
-            label={`Amount on ${accountName} (${accountCurrency})`}
-            value={form.accountAmount}
-            onChange={(accountAmount) => set({ accountAmount, accountAmountTouched: true })}
-            error={errors.accountAmountMinor}
-            currency={accountCurrency}
-            hint={accountPrefill.state === "unavailable" ? NO_RATE_MESSAGE : undefined}
+            label="Amount"
+            large
+            autoFocus
+            value={form.amount}
+            onChange={(amount) => set({ amount })}
+            error={errors.amountMinor}
+            currency={form.kind === "transfer" ? (accountCurrency ?? form.currency) : form.currency}
+            onCurrencyChange={form.kind === "transfer" ? undefined : (currency) => set({ currency })}
           />
-        )}
 
-        {form.kind === "transfer" && (
-          <Field label="To" error={errors.toAccountId}>
+          <Field label={form.kind === "transfer" ? "From" : "Account"} error={errors.accountId}>
             {(id, describedBy) => (
-              <Select
+              <NativeSelect
                 id={id}
                 aria-describedby={describedBy}
-                aria-invalid={errors.toAccountId ? true : undefined}
-                value={form.toAccountId}
-                onChange={(e) => {
-                  const changed = currencyOf(e.target.value) !== toCurrency;
-                  set({ toAccountId: e.target.value, ...(changed ? { toAmountTouched: false } : {}) });
-                }}
+                aria-invalid={errors.accountId ? true : undefined}
+                value={form.accountId}
+                onChange={(e) => set(accountChange(e.target.value))}
               >
-                {form.toAccountId === "" && <option value="">Choose an account</option>}
-                {accountOptions(form.toAccountId)}
-              </Select>
+                {form.accountId === "" && <option value="">Choose an account</option>}
+                {accountOptions(form.accountId)}
+              </NativeSelect>
             )}
           </Field>
-        )}
 
-        {showToAmount && toCurrency && (
-          <AmountField
-            label={`Arrived in ${toAccountName} (${toCurrency})`}
-            value={form.toAmount}
-            onChange={(toAmount) => set({ toAmount, toAmountTouched: true })}
-            error={errors.toAmountMinor}
-            currency={toCurrency}
-            hint={toPrefill.state === "unavailable" ? NO_RATE_MESSAGE : undefined}
-          />
-        )}
-
-        {form.kind !== "transfer" && (
-          <CategoryPicker
-            type={form.kind}
-            value={form.categoryId}
-            onChange={(categoryId) => set({ categoryId })}
-            topIds={defaults.topCategories[form.kind]}
-            error={errors.categoryId}
-          />
-        )}
-
-        <Field label="Date" error={errors.date}>
-          {(id, describedBy) => (
-            <Input
-              id={id}
-              type="date"
-              aria-describedby={describedBy}
-              aria-invalid={errors.date ? true : undefined}
-              value={form.date}
-              onChange={(e) => set({ date: e.target.value })}
+          {showAccountAmount && accountCurrency && (
+            <AmountField
+              label={`Amount on ${accountName} (${accountCurrency})`}
+              value={form.accountAmount}
+              onChange={(accountAmount) => set({ accountAmount, accountAmountTouched: true })}
+              error={errors.accountAmountMinor}
+              currency={accountCurrency}
+              hint={accountPrefill.state === "unavailable" ? NO_RATE_MESSAGE : undefined}
             />
           )}
-        </Field>
 
-        {form.kind !== "transfer" && defaults.partners.length > 0 && (
-          <Field label="Partner" error={errors.userId}>
+          {form.kind === "transfer" && (
+            <Field label="To" error={errors.toAccountId}>
+              {(id, describedBy) => (
+                <NativeSelect
+                  id={id}
+                  aria-describedby={describedBy}
+                  aria-invalid={errors.toAccountId ? true : undefined}
+                  value={form.toAccountId}
+                  onChange={(e) => {
+                    const changed = currencyOf(e.target.value) !== toCurrency;
+                    set({ toAccountId: e.target.value, ...(changed ? { toAmountTouched: false } : {}) });
+                  }}
+                >
+                  {form.toAccountId === "" && <option value="">Choose an account</option>}
+                  {accountOptions(form.toAccountId)}
+                </NativeSelect>
+              )}
+            </Field>
+          )}
+
+          {showToAmount && toCurrency && (
+            <AmountField
+              label={`Arrived in ${toAccountName} (${toCurrency})`}
+              value={form.toAmount}
+              onChange={(toAmount) => set({ toAmount, toAmountTouched: true })}
+              error={errors.toAmountMinor}
+              currency={toCurrency}
+              hint={toPrefill.state === "unavailable" ? NO_RATE_MESSAGE : undefined}
+            />
+          )}
+
+          {form.kind !== "transfer" && (
+            <CategoryPicker
+              type={form.kind}
+              value={form.categoryId}
+              onChange={(categoryId) => set({ categoryId })}
+              topIds={defaults.topCategories[form.kind]}
+              error={errors.categoryId}
+            />
+          )}
+
+          <Field label="Date" error={errors.date}>
             {(id, describedBy) => (
-              <Select
+              <Input
                 id={id}
+                type="date"
                 aria-describedby={describedBy}
-                value={form.userId}
-                onChange={(e) => set({ userId: e.target.value })}
-              >
-                {defaults.partners.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id === defaults.meId ? `${p.name} (me)` : p.name}
-                  </option>
-                ))}
-              </Select>
+                aria-invalid={errors.date ? true : undefined}
+                value={form.date}
+                onChange={(e) => set({ date: e.target.value })}
+              />
             )}
           </Field>
-        )}
 
-        {form.kind === "transfer" ? (
-          <NotesField value={form.notes} onChange={(notes) => set({ notes })} error={errors.notes} />
-        ) : (
-          <details open={Boolean(form.projectId || form.notes) || undefined} className="group">
-            <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted hover:text-fg">
-              More
-            </summary>
-            <div className="flex flex-col gap-5 pt-2">
-              <Field label="Project" error={errors.projectId}>
-                {(id, describedBy) => (
-                  <Select
-                    id={id}
-                    aria-describedby={describedBy}
-                    value={form.projectId}
-                    onChange={(e) => set({ projectId: e.target.value })}
-                  >
-                    <option value="">No project</option>
-                    {activeProjects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-              <NotesField value={form.notes} onChange={(notes) => set({ notes })} error={errors.notes} />
-            </div>
-          </details>
-        )}
+          {form.kind !== "transfer" && defaults.partners.length > 0 && (
+            <Field label="Partner" error={errors.userId}>
+              {(id, describedBy) => (
+                <NativeSelect
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={form.userId}
+                  onChange={(e) => set({ userId: e.target.value })}
+                >
+                  {defaults.partners.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.id === defaults.meId ? `${p.name} (me)` : p.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+          )}
+
+          {form.kind === "transfer" ? (
+            <NotesField value={form.notes} onChange={(notes) => set({ notes })} error={errors.notes} />
+          ) : (
+            <details open={Boolean(form.projectId || form.notes) || undefined} className="group">
+              <summary className="-ml-3 flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-4xl px-3 text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                More
+                <IconChevronDown
+                  className="size-4 transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="flex flex-col gap-6 pt-3">
+                <Field label="Project" error={errors.projectId}>
+                  {(id, describedBy) => (
+                    <NativeSelect
+                      id={id}
+                      aria-describedby={describedBy}
+                      value={form.projectId}
+                      onChange={(e) => set({ projectId: e.target.value })}
+                    >
+                      <option value="">No project</option>
+                      {activeProjects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  )}
+                </Field>
+                <NotesField value={form.notes} onChange={(notes) => set({ notes })} error={errors.notes} />
+              </div>
+            </details>
+          )}
+        </FieldGroup>
       </form>
-    </Sheet>
+    </FormSheet>
   );
 }
 
@@ -564,14 +604,21 @@ function Field({
   const id = useId();
   const errorId = `${id}-error`;
   return (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={id}>{label}</Label>
+    <UiField data-invalid={error ? true : undefined} className="gap-2">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       {children(id, error ? errorId : undefined)}
-      {error && (
-        <p id={errorId} className="text-sm text-negative">
-          {error}
-        </p>
-      )}
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+    </UiField>
+  );
+}
+
+/** A save problem or offline notice above the Save button, with an optional action. */
+function Notice({ children, icon, action }: { children: ReactNode; icon?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-destructive/10 px-3 py-2 text-destructive">
+      {icon ?? <IconAlertCircle className="size-4 shrink-0" aria-hidden="true" />}
+      <p className="flex-1 text-sm">{children}</p>
+      {action}
     </div>
   );
 }
@@ -588,14 +635,14 @@ function NotesField({
   return (
     <Field label="Notes" error={error}>
       {(id, describedBy) => (
-        <textarea
+        <Textarea
           id={id}
           aria-describedby={describedBy}
           maxLength={NOTES_MAX}
           rows={3}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className={cn(fieldClass, "resize-y")}
+          className="resize-y"
         />
       )}
     </Field>

@@ -1,46 +1,154 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/figtree";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Numbers-first, near-monochrome theme. Colour comes only from categories and the net result. */
-@theme {
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-numbers: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+/*
+ * shadcn/ui theme (Radix + Maia). Violet primary on softly tinted neutrals; categories add
+ * their own colours on top. `positive` is ours: shadcn has `destructive` but no "good" colour.
+ */
+:root {
+  color-scheme: light;
+  --radius: 0.875rem;
 
-  --color-bg: #ffffff;
-  --color-fg: #0a0a0a;
-  --color-muted: #6b6b6b;
-  --color-faint: #a3a3a3;
-  --color-rule: #e5e5e5;
-  --color-surface: #fafafa;
-  --color-positive: #15803d;
-  --color-negative: #b91c1c;
+  --background: oklch(0.99 0.004 286);
+  --foreground: oklch(0.2 0.02 286);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.02 286);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.02 286);
+  --primary: oklch(0.54 0.22 287);
+  --primary-foreground: oklch(0.99 0.005 287);
+  --secondary: oklch(0.95 0.025 287);
+  --secondary-foreground: oklch(0.36 0.12 287);
+  --muted: oklch(0.96 0.008 286);
+  --muted-foreground: oklch(0.52 0.02 286);
+  --accent: oklch(0.95 0.025 287);
+  --accent-foreground: oklch(0.36 0.12 287);
+  --destructive: oklch(0.58 0.22 17);
+  --positive: oklch(0.56 0.13 163);
+  --border: oklch(0.91 0.01 286);
+  --input: oklch(0.89 0.012 286);
+  --ring: oklch(0.54 0.22 287);
+
+  --chart-1: oklch(0.54 0.22 287);
+  --chart-2: oklch(0.66 0.21 357);
+  --chart-3: oklch(0.7 0.14 172);
+  --chart-4: oklch(0.79 0.16 75);
+  --chart-5: oklch(0.66 0.15 240);
+
+  --sidebar: oklch(0.975 0.006 286);
+  --sidebar-foreground: oklch(0.2 0.02 286);
+  --sidebar-primary: oklch(0.54 0.22 287);
+  --sidebar-primary-foreground: oklch(0.99 0.005 287);
+  --sidebar-accent: oklch(0.94 0.03 287);
+  --sidebar-accent-foreground: oklch(0.36 0.12 287);
+  --sidebar-border: oklch(0.91 0.01 286);
+  --sidebar-ring: oklch(0.54 0.22 287);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: oklch(0.16 0.014 286);
+  --foreground: oklch(0.97 0.005 286);
+  --card: oklch(0.21 0.018 286);
+  --card-foreground: oklch(0.97 0.005 286);
+  --popover: oklch(0.23 0.02 286);
+  --popover-foreground: oklch(0.97 0.005 286);
+  --primary: oklch(0.7 0.17 287);
+  --primary-foreground: oklch(0.18 0.03 287);
+  --secondary: oklch(0.27 0.04 287);
+  --secondary-foreground: oklch(0.9 0.04 287);
+  --muted: oklch(0.25 0.018 286);
+  --muted-foreground: oklch(0.7 0.02 286);
+  --accent: oklch(0.29 0.05 287);
+  --accent-foreground: oklch(0.92 0.04 287);
+  --destructive: oklch(0.7 0.18 17);
+  --positive: oklch(0.76 0.14 163);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.7 0.17 287);
+
+  --chart-1: oklch(0.7 0.17 287);
+  --chart-2: oklch(0.72 0.18 357);
+  --chart-3: oklch(0.76 0.13 172);
+  --chart-4: oklch(0.82 0.15 75);
+  --chart-5: oklch(0.72 0.13 240);
+
+  --sidebar: oklch(0.19 0.016 286);
+  --sidebar-foreground: oklch(0.97 0.005 286);
+  --sidebar-primary: oklch(0.7 0.17 287);
+  --sidebar-primary-foreground: oklch(0.18 0.03 287);
+  --sidebar-accent: oklch(0.27 0.04 287);
+  --sidebar-accent-foreground: oklch(0.92 0.04 287);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.7 0.17 287);
+}
+
+@theme inline {
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-numbers: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-positive: var(--positive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 @layer base {
-  :root {
-    color-scheme: light;
+  * {
+    @apply border-border outline-ring/50;
   }
-  .dark {
-    color-scheme: dark;
-    --color-bg: #0a0a0a;
-    --color-fg: #f5f5f5;
-    --color-muted: #a3a3a3;
-    --color-faint: #6b6b6b;
-    --color-rule: #262626;
-    --color-surface: #141414;
-    --color-positive: #4ade80;
-    --color-negative: #f87171;
-  }
-  html,
-  body {
-    background: var(--color-bg);
-    color: var(--color-fg);
+  html {
+    @apply font-sans;
   }
   body {
-    font-family: var(--font-sans);
+    @apply bg-background text-foreground;
     -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 }
 

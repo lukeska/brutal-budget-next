@@ -23,7 +23,7 @@ describe("Money", () => {
     const el = screen.getByText(/5\.00|5,00/);
     expect(el.textContent?.startsWith("−")).toBe(true);
     expect(el.textContent).not.toMatch(/-/);
-    expect(el).toHaveClass("text-negative");
+    expect(el).toHaveClass("text-destructive");
   });
 
   it("shows zero without a sign or colour", () => {
@@ -31,13 +31,13 @@ describe("Money", () => {
     const el = screen.getByText(/0/);
     expect(el.textContent).not.toMatch(/[+−]/);
     expect(el).not.toHaveClass("text-positive");
-    expect(el).not.toHaveClass("text-negative");
+    expect(el).not.toHaveClass("text-destructive");
   });
 
   it("shows a minus sign for an unsigned negative amount without colouring it", () => {
     render(<Money minor={-250} currency="EUR" />);
     const el = screen.getByText(/2\.50|2,50/);
     expect(el.textContent?.startsWith("−")).toBe(true);
-    expect(el).not.toHaveClass("text-negative");
+    expect(el).not.toHaveClass("text-destructive");
   });
 });
