@@ -49,7 +49,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
       },
     }),
-    cloudflare({ viteEnvironment: { name: "worker" } }),
+    // Local app development uses simulated bindings. Exercise Workers AI on a test deployment.
+    cloudflare({ viteEnvironment: { name: "worker" }, remoteBindings: false }),
   ],
   resolve: {
     alias: {

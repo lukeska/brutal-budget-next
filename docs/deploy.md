@@ -10,6 +10,8 @@ The README covers the normal path. This page explains what the deployment is mad
 | D1 database | `brutal-budget` | All household data |
 | Cron triggers | `0 16 * * *`, `0 22 * * *` (UTC) | Fetch ECB exchange rates after publication, with a retry |
 | Rate limiter | `AUTH_RATE_LIMITER` | Limits login and setup attempts per IP before touching the database |
+| Rate limiter | `RECEIPT_SCAN_RATE_LIMITER` | Limits AI receipt scans to five per minute per partner |
+| Workers AI | `AI` | Extracts receipt details with Clairic and suggests expense categories with Qwen |
 | Secrets | `AUTH_SECRET`, `SETUP_TOKEN` | Login protection and first-run ownership proof (32+ characters each) |
 
 Manage the cron triggers in `wrangler.jsonc` only; edits made in the dashboard are overwritten by the next deploy.
@@ -31,3 +33,11 @@ The Deploy to Cloudflare button pre-fills both commands from `package.json`.
 ## Custom domain
 
 Add one in the dashboard under the Worker → **Settings → Domains & Routes**. Installed home-screen apps are tied to the address you installed them from, so install again after switching.
+
+## Receipt-import rollout
+
+Receipt import is enabled in the production Worker for development testing. The deploy command applies the receipt migration before publishing the Worker. Set `RECEIPTS_ENABLED` to `"false"` on deployments where receipt import should be hidden.
+
+1. Scan the same set of redacted supermarket receipts with the default Clairic model and with `RECEIPT_SCAN_MODEL` set to `"clairic-flash"`. Compare the printed total and all item amounts against the receipts. Include long receipts, weighted products, decimal commas, and item and basket discounts. Switch to Flash only if it matches Clairic on the sample.
+2. Check the phone camera and PDF picker. Confirm that edits and discounts balance before an import saves. Save a €42.80 example split into €34.10 for food and €8.70 for cleaning and check the account balance, both expense rows, and their shared receipt link. Upload the same file again and verify the account balance stays the same.
+3. Check Workers Logs for scan time, inference errors, token counts, and rate-limit events. Check the Workers AI dashboard for actual usage. Receipt files, extracted text, and model payloads are excluded from application logs.

@@ -179,7 +179,7 @@ function MonthStripe({
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const initialScrollDone = useRef(false);
+  const scrolledCenter = useRef<string | null>(null);
 
   const months = useMemo(() => {
     const list: string[] = [];
@@ -197,21 +197,14 @@ function MonthStripe({
 
   // Center the selected card on first render and when the stripe recenters.
   useLayoutEffect(() => {
-    initialScrollDone.current = false;
-  }, [center]);
-
-  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || scrolledCenter.current === center) return;
     const idx = months.indexOf(selected);
     const card = el.children[idx] as HTMLElement | undefined;
     if (!card) return;
-    const target = card.offsetLeft - el.offsetWidth / 2 + card.offsetWidth / 2;
-    if (!initialScrollDone.current) {
-      el.scrollLeft = target;
-      initialScrollDone.current = true;
-    }
-  }, [months, selected]);
+    el.scrollLeft = card.offsetLeft - el.offsetWidth / 2 + card.offsetWidth / 2;
+    scrolledCenter.current = center;
+  }, [center, months, selected]);
 
   const scroll = useCallback((dir: -1 | 1) => {
     const el = scrollRef.current;
@@ -412,17 +405,17 @@ function DonutChart({
   const amountRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef(0);
   const pinnedRef = useRef<number | null>(null);
+  const previousCategories = useRef<MonthCategory[] | null>(null);
   const stateRef = useRef({ shown: [] as number[], lift: [] as number[], t0: 0, last: 0 });
 
   const N = categories.length;
   const targets = useMemo(() => categories.map((c) => c.totalMinor), [categories]);
 
-  // Reset pinned when categories change
   useEffect(() => {
-    pinnedRef.current = null;
-  }, [categories]);
-
-  useEffect(() => {
+    if (previousCategories.current !== categories) {
+      pinnedRef.current = null;
+      previousCategories.current = categories;
+    }
     const svg = svgRef.current;
     if (!svg || N === 0) return;
     const ns = "http://www.w3.org/2000/svg";

@@ -190,6 +190,15 @@ export function EntryRow({
       >
         <RowBody entry={entry} />
       </button>
+      {entry.receiptId && offset === 0 && (
+        <Link
+          to="/import"
+          search={{ mode: "receipt", receipt: entry.receiptId }}
+          className="block bg-card px-4 pb-2 pl-[4.25rem] text-xs text-muted-foreground underline"
+        >
+          Receipt {entry.receiptId.slice(-8)}
+        </Link>
+      )}
     </li>
   );
 }

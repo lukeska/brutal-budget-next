@@ -21,6 +21,7 @@ const restore = z
   .object({
     fingerprint: z.string().min(1).max(128).nullish(),
     importBatchId: refId.nullish(),
+    receiptId: z.uuid().nullish(),
   })
   .optional();
 
@@ -120,6 +121,7 @@ export const entrySchema = z.object({
   /** Duplicate-detection key of an imported entry; null for entries made in the app. */
   fingerprint: z.string().nullable(),
   importBatchId: z.string().nullable(),
+  receiptId: z.string().nullish(),
   version: z.number(),
   createdAt: z.string(),
   updatedAt: z.string(),

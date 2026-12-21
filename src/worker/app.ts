@@ -10,6 +10,7 @@ import { importRoutes } from "./routes/import";
 import { monthRoutes } from "./routes/month";
 import { projectsRoutes } from "./routes/projects";
 import { ratesRoutes } from "./routes/rates";
+import { receiptsRoutes } from "./routes/receipts";
 import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
 import { statsRoutes } from "./routes/stats";
@@ -68,6 +69,9 @@ export function createApp() {
   app.use("/import", requireSession);
   app.use("/import/*", requireSession);
   app.route("/", importRoutes);
+  app.use("/receipts", requireSession);
+  app.use("/receipts/*", requireSession);
+  app.route("/", receiptsRoutes);
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
 

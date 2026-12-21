@@ -42,6 +42,7 @@ export default defineConfig({
             return {
               main: "./src/worker/index.ts",
               wrangler: { configPath: "./wrangler.jsonc" },
+              remoteBindings: false,
               miniflare: {
                 bindings: {
                   TEST_MIGRATIONS: migrations,

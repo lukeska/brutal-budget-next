@@ -170,7 +170,9 @@ describe("month view", () => {
   it("shows both the original and the booked amount for a foreign entry", async () => {
     renderMonth();
     const section = await screen.findByRole("region", { name: "Entries" });
-    expect(within(section).getByText("¥3,000 · €18.70")).toBeInTheDocument();
+    const yen = new Intl.NumberFormat(undefined, { style: "currency", currency: "JPY" }).format(3000);
+    const euro = new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(18.7);
+    expect(within(section).getByText(`${yen} · ${euro}`)).toBeInTheDocument();
   });
 
   it("never deletes on a mostly vertical gesture", async () => {

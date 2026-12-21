@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+
 // Seed the local D1 database with users, categories, and realistic entries.
 //
 //   node scripts/seed.mjs [--seed 42]
@@ -8,11 +9,11 @@
 // Wipes all existing data first. Uses a seeded PRNG for deterministic output.
 // Reads AUTH_SECRET from .dev.vars.
 
-import { createHmac, randomBytes } from "node:crypto";
 import { execSync } from "node:child_process";
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { createHmac, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { argon2id } from "hash-wasm";
 
@@ -42,7 +43,7 @@ const ARGON_PARAMS = { memoryKiB: 65536, iterations: 3, parallelism: 1, hashLeng
 
 const toBase64url = (buf) => Buffer.from(buf).toString("base64url");
 
-async function deriveCredentials(email, password) {
+async function deriveCredentials(password) {
   const salt = randomBytes(16);
   const key = await argon2id({
     password,
@@ -89,10 +90,10 @@ let idCounter = 0;
 function seedId() {
   idCounter++;
   const hex = (n, len) => n.toString(16).padStart(len, "0");
-  const a = ((SEED * 2654435761 + idCounter * 2246822519) >>> 0);
-  const b = ((idCounter * 3266489917 + SEED * 668265263) >>> 0);
-  const c = ((a ^ b) * 2246822519 >>> 0);
-  const d = ((b ^ a) * 3266489917 >>> 0);
+  const a = (SEED * 2654435761 + idCounter * 2246822519) >>> 0;
+  const b = (idCounter * 3266489917 + SEED * 668265263) >>> 0;
+  const c = ((a ^ b) * 2246822519) >>> 0;
+  const d = ((b ^ a) * 3266489917) >>> 0;
   return `${hex(a, 8)}-${hex(b & 0xffff, 4)}-4${hex((b >>> 16) & 0xfff, 3)}-${hex(0x8000 | (c & 0x3fff), 4)}-${hex(d, 8)}${hex(c & 0xffff, 4)}`;
 }
 
@@ -100,14 +101,24 @@ function seedId() {
 
 const DEFAULT_CATEGORIES = {
   expense: [
-    { name: "Housing", icon: "IconHome2", colour: "#1971c2", children: [
-      { name: "Rent & mortgage", icon: "IconKey" },
-      { name: "Maintenance", icon: "IconTool" },
-    ]},
-    { name: "Food", icon: "IconToolsKitchen2", colour: "#e8590c", children: [
-      { name: "Groceries", icon: "IconShoppingCart" },
-      { name: "Restaurants", icon: "IconToolsKitchen2" },
-    ]},
+    {
+      name: "Housing",
+      icon: "IconHome2",
+      colour: "#1971c2",
+      children: [
+        { name: "Rent & mortgage", icon: "IconKey" },
+        { name: "Maintenance", icon: "IconTool" },
+      ],
+    },
+    {
+      name: "Food",
+      icon: "IconToolsKitchen2",
+      colour: "#e8590c",
+      children: [
+        { name: "Groceries", icon: "IconShoppingCart" },
+        { name: "Restaurants", icon: "IconToolsKitchen2" },
+      ],
+    },
     { name: "Transport", icon: "IconBus", colour: "#0c8599" },
     { name: "Bills & Utilities", icon: "IconReceipt2", colour: "#5f3dc4" },
     { name: "Health", icon: "IconFirstAidKit", colour: "#c2255c" },
@@ -134,8 +145,8 @@ const now = new Date().toISOString();
 console.log("Deriving credentials (Argon2id — may take a moment)...");
 
 const [renzoCreds, luciaCreds] = await Promise.all([
-  deriveCredentials("renzo@example.com", "password"),
-  deriveCredentials("lucia@example.com", "password"),
+  deriveCredentials("password"),
+  deriveCredentials("password"),
 ]);
 
 const renzoId = seedId();
@@ -148,6 +159,7 @@ const setupSql = [
   // Wipe everything (child categories before parents)
   `DELETE FROM reconciliations`,
   `DELETE FROM entries`,
+  `DELETE FROM receipts`,
   `DELETE FROM import_batches`,
   `DELETE FROM sessions`,
   `DELETE FROM login_attempts`,
@@ -198,17 +210,71 @@ const incomeCats = categoryIds.income;
 
 const EXPENSE_PATTERNS = [
   { match: "Rent", min: 80000, max: 150000, freq: 1, notes: ["Rent"] },
-  { match: "Groceries", min: 2000, max: 12000, freq: 10, notes: ["Supermarket", "Farmers market", "Weekly shop", "Quick grocery run"] },
-  { match: "Restaurants", min: 1500, max: 8000, freq: 4, notes: ["Dinner out", "Lunch", "Brunch", "Pizza night", "Sushi", "Thai food"] },
-  { match: "Transport", min: 500, max: 5000, freq: 5, notes: ["Bus pass", "Fuel", "Taxi", "Parking", "Train ticket"] },
-  { match: "Bills", min: 3000, max: 15000, freq: 3, notes: ["Electricity", "Water", "Internet", "Phone bill", "Gas bill"] },
-  { match: "Health", min: 1500, max: 8000, freq: 1, notes: ["Pharmacy", "Doctor visit", "Dentist", "Vitamins"] },
-  { match: "Shopping", min: 2000, max: 15000, freq: 2, notes: ["Clothes", "Shoes", "Electronics", "Home supplies"] },
-  { match: "Leisure", min: 1000, max: 6000, freq: 3, notes: ["Cinema", "Concert", "Gym membership", "Streaming", "Books"] },
+  {
+    match: "Groceries",
+    min: 2000,
+    max: 12000,
+    freq: 10,
+    notes: ["Supermarket", "Farmers market", "Weekly shop", "Quick grocery run"],
+  },
+  {
+    match: "Restaurants",
+    min: 1500,
+    max: 8000,
+    freq: 4,
+    notes: ["Dinner out", "Lunch", "Brunch", "Pizza night", "Sushi", "Thai food"],
+  },
+  {
+    match: "Transport",
+    min: 500,
+    max: 5000,
+    freq: 5,
+    notes: ["Bus pass", "Fuel", "Taxi", "Parking", "Train ticket"],
+  },
+  {
+    match: "Bills",
+    min: 3000,
+    max: 15000,
+    freq: 3,
+    notes: ["Electricity", "Water", "Internet", "Phone bill", "Gas bill"],
+  },
+  {
+    match: "Health",
+    min: 1500,
+    max: 8000,
+    freq: 1,
+    notes: ["Pharmacy", "Doctor visit", "Dentist", "Vitamins"],
+  },
+  {
+    match: "Shopping",
+    min: 2000,
+    max: 15000,
+    freq: 2,
+    notes: ["Clothes", "Shoes", "Electronics", "Home supplies"],
+  },
+  {
+    match: "Leisure",
+    min: 1000,
+    max: 6000,
+    freq: 3,
+    notes: ["Cinema", "Concert", "Gym membership", "Streaming", "Books"],
+  },
   { match: "Travel", min: 10000, max: 80000, freq: 0.3, notes: ["Flights", "Hotel", "Airbnb", "Car rental"] },
-  { match: "Gifts", min: 2000, max: 10000, freq: 0.5, notes: ["Birthday gift", "Wedding gift", "Christmas present"] },
+  {
+    match: "Gifts",
+    min: 2000,
+    max: 10000,
+    freq: 0.5,
+    notes: ["Birthday gift", "Wedding gift", "Christmas present"],
+  },
   { match: "Other", min: 500, max: 5000, freq: 1, notes: ["Miscellaneous", "ATM withdrawal", "Bank fee"] },
-  { match: "Maintenance", min: 3000, max: 20000, freq: 0.3, notes: ["Plumber", "Electrician", "Appliance repair"] },
+  {
+    match: "Maintenance",
+    min: 3000,
+    max: 20000,
+    freq: 0.3,
+    notes: ["Plumber", "Electrician", "Appliance repair"],
+  },
 ];
 
 const INCOME_PATTERNS = [
@@ -216,7 +282,13 @@ const INCOME_PATTERNS = [
   { match: "Bonus", min: 50000, max: 200000, freq: 0.15, notes: ["Quarterly bonus", "Performance bonus"] },
   { match: "Interest", min: 500, max: 5000, freq: 0.5, notes: ["Savings interest", "Investment return"] },
   { match: "Gifts received", min: 5000, max: 30000, freq: 0.2, notes: ["Birthday money", "Holiday gift"] },
-  { match: "Other income", min: 2000, max: 15000, freq: 0.3, notes: ["Freelance work", "Refund", "Cash back"] },
+  {
+    match: "Other income",
+    min: 2000,
+    max: 15000,
+    freq: 0.3,
+    notes: ["Freelance work", "Refund", "Cash back"],
+  },
 ];
 
 function findCategory(patterns, allCats) {
@@ -225,7 +297,10 @@ function findCategory(patterns, allCats) {
   let pattern;
   for (const p of patterns) {
     r -= p.freq;
-    if (r <= 0) { pattern = p; break; }
+    if (r <= 0) {
+      pattern = p;
+      break;
+    }
   }
   if (!pattern) pattern = patterns[0];
 
@@ -282,7 +357,7 @@ for (let offset = -12; offset <= 12; offset++) {
 const allSql = [...setupSql, ...entrySql];
 const tmpDir = mkdtempSync(join(tmpdir(), "bb-seed-"));
 const sqlFile = join(tmpDir, "seed.sql");
-writeFileSync(sqlFile, allSql.join(";\n") + ";\n");
+writeFileSync(sqlFile, `${allSql.join(";\n")};\n`);
 
 console.log(`Seed: ${SEED}`);
 console.log(`Users: renzo@example.com, lucia@example.com (password: "password")`);

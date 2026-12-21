@@ -27,6 +27,7 @@ const child = spawn(
   [
     "wrangler",
     "dev",
+    "--local",
     "--port",
     port,
     "--persist-to",

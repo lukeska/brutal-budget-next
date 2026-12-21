@@ -57,12 +57,18 @@ function sendToLogin() {
   onUnauthorized(loginHref());
 }
 
-export async function apiFetch<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function apiFetch<T>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
       method,
       credentials: "same-origin",
+      signal,
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
     });

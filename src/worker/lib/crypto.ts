@@ -32,8 +32,10 @@ export async function hmacSha256Hex(secret: string, label: string, data: Uint8Ar
   return toHex(await hmacSha256(secret, label, data));
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-  return toHex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+export async function sha256Hex(value: string | Uint8Array<ArrayBuffer>): Promise<string> {
+  return toHex(
+    await crypto.subtle.digest("SHA-256", typeof value === "string" ? encoder.encode(value) : value),
+  );
 }
 
 /** Constant-time comparison of two digests; different lengths are simply unequal. */

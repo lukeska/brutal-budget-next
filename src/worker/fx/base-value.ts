@@ -25,7 +25,7 @@ export interface BaseValue {
 
 const WAITING: BaseValue = { baseAmountMinor: null, fxState: "waiting", rateScaled: null, rateDate: null };
 
-function pivotCurrencies(input: BaseValueInput): CurrencyCode[] {
+function pivotCurrencies(input: Pick<BaseValueInput, "accountCurrency" | "baseCurrency">): CurrencyCode[] {
   return [...new Set([input.accountCurrency, input.baseCurrency])].filter((c) => c !== "EUR");
 }
 
@@ -69,7 +69,15 @@ export function baseValueFromSnapshot(input: BaseValueInput, snapshot: RateSnaps
  * A provider failure never throws: the entry is valued as `waiting` instead.
  */
 export async function computeBaseValue(d1: D1Database, input: BaseValueInput): Promise<BaseValue> {
-  if (input.accountCurrency === input.baseCurrency) return baseValueFromSnapshot(input, emptySnapshot());
+  return baseValueFromSnapshot(input, await loadBaseValueSnapshot(d1, input));
+}
+
+/** Loads one rate snapshot for amounts booked in the same currency on the same day. */
+export async function loadBaseValueSnapshot(
+  d1: D1Database,
+  input: Omit<BaseValueInput, "accountAmountMinor">,
+): Promise<RateSnapshot> {
+  if (input.accountCurrency === input.baseCurrency) return emptySnapshot();
 
   let snapshot = await loadRateSnapshot(d1, [input.entryDate]);
   const missing = pivotCurrencies(input).some((c) => !snapshot.byDate.has(`${input.entryDate}|${c}`));
@@ -77,7 +85,7 @@ export async function computeBaseValue(d1: D1Database, input: BaseValueInput): P
     const ensured = await ensureRange(d1, input.entryDate, input.entryDate, input.today);
     if (ensured.ok) snapshot = await loadRateSnapshot(d1, [input.entryDate]);
   }
-  return baseValueFromSnapshot(input, snapshot);
+  return snapshot;
 }
 
 function emptySnapshot(): RateSnapshot {

@@ -68,7 +68,11 @@ export function restorePayload(entry: Entry): EntryCreate {
     accountId: entry.accountId,
     userId: entry.userId,
     notes: entry.notes,
-    restore: { fingerprint: entry.fingerprint, importBatchId: entry.importBatchId },
+    restore: {
+      fingerprint: entry.fingerprint,
+      importBatchId: entry.importBatchId,
+      receiptId: entry.receiptId,
+    },
   };
   if (entry.kind === "transfer") {
     return {

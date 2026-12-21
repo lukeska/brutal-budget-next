@@ -150,6 +150,16 @@ export const importBatches = sqliteTable("import_batches", {
   createdAt: createdAt(),
 });
 
+export const receipts = sqliteTable("receipts", {
+  id: text("id").primaryKey().notNull(),
+  fileDigest: text("file_digest").notNull().unique(),
+  merchant: text("merchant").notNull(),
+  date: text("date").notNull(),
+  currency: text("currency").notNull(),
+  totalMinor: integer("total_minor").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 /**
  * Every money movement. Amounts are positive and their direction comes from `kind`, except
  * adjustments, which carry a signed non-zero amount. A transfer is a single row holding both the
@@ -182,6 +192,7 @@ export const entries = sqliteTable(
     projectId: text("project_id").references(() => projects.id, { onDelete: "restrict" }),
     notes: text("notes"),
     importBatchId: text("import_batch_id").references(() => importBatches.id, { onDelete: "restrict" }),
+    receiptId: text("receipt_id").references(() => receipts.id, { onDelete: "restrict" }),
     fingerprint: text("fingerprint"),
     version: version(),
     createdAt: createdAt(),
@@ -209,6 +220,7 @@ export const entries = sqliteTable(
     index("entries_category_date_idx").on(t.categoryId, t.date),
     index("entries_project_idx").on(t.projectId),
     index("entries_import_batch_idx").on(t.importBatchId),
+    index("entries_receipt_idx").on(t.receiptId),
     uniqueIndex("entries_fingerprint_unique").on(t.fingerprint).where(sql`${t.fingerprint} IS NOT NULL`),
   ],
 );

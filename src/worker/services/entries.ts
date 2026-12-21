@@ -8,9 +8,16 @@ import {
   type EntryPatch,
   type ValidationIssue,
 } from "@shared/schemas/entry";
+import type { ReceiptSave } from "@shared/schemas/receipt";
+import { v7 } from "uuid";
 import { HOUSEHOLD_SQL, type HouseholdRow, parseHousehold, readHouseholdRow } from "../db/household";
 import type { EntryKind, FxState } from "../db/schema";
-import { type BaseValue, computeBaseValue } from "../fx/base-value";
+import {
+  type BaseValue,
+  baseValueFromSnapshot,
+  computeBaseValue,
+  loadBaseValueSnapshot,
+} from "../fx/base-value";
 import { addDays, nextMonthStart, safeToday } from "../fx/today";
 import { HttpError } from "../lib/errors";
 import { nowIso } from "../lib/time";
@@ -35,6 +42,7 @@ interface EntryRow {
   notes: string | null;
   fingerprint: string | null;
   import_batch_id: string | null;
+  receipt_id: string | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -71,6 +79,7 @@ function toEntry(r: EntryRow): Entry {
     notes: r.notes,
     fingerprint: r.fingerprint,
     importBatchId: r.import_batch_id,
+    receiptId: r.receipt_id,
     version: r.version,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -115,7 +124,7 @@ interface CategoryRef {
 interface Refs {
   household: Household;
   accounts: Map<string, AccountRef>;
-  category: CategoryRef | null;
+  categories: Map<string, CategoryRef>;
   project: { id: string; archived: boolean } | null;
   userExists: boolean;
 }
@@ -123,18 +132,25 @@ interface Refs {
 async function loadRefs(
   d1: D1Database,
   want: { accountIds: string[]; categoryId: string | null; projectId: string | null; userId: string },
+  categoryIds = want.categoryId ? [want.categoryId] : [],
 ): Promise<Refs> {
   const [household, accounts, category, project, user] = await d1.batch<Record<string, unknown>>([
     d1.prepare(HOUSEHOLD_SQL),
     d1
       .prepare("SELECT id, currency, archived_at FROM accounts WHERE id IN (SELECT value FROM json_each(?1))")
       .bind(JSON.stringify(want.accountIds)),
-    d1.prepare("SELECT id, type, archived_at FROM categories WHERE id = ?1").bind(want.categoryId),
+    d1
+      .prepare("SELECT id, type, archived_at FROM categories WHERE id IN (SELECT value FROM json_each(?1))")
+      .bind(JSON.stringify(categoryIds)),
     d1.prepare("SELECT id, archived_at FROM projects WHERE id = ?1").bind(want.projectId),
     d1.prepare("SELECT id FROM users WHERE id = ?1").bind(want.userId),
   ]);
   const h = parseHousehold(household?.results[0] as HouseholdRow | undefined);
-  const c = category?.results[0] as { id: string; type: "expense" | "income"; archived_at: string | null };
+  const categories = (category?.results ?? []) as {
+    id: string;
+    type: "expense" | "income";
+    archived_at: string | null;
+  }[];
   const p = project?.results[0] as { id: string; archived_at: string | null } | undefined;
   const accountRows = (accounts?.results ?? []) as {
     id: string;
@@ -149,7 +165,9 @@ async function loadRefs(
         return [a.id, { id: a.id, currency: a.currency, archived: a.archived_at !== null }];
       }),
     ),
-    category: c ? { id: c.id, type: c.type, archived: c.archived_at !== null } : null,
+    categories: new Map(
+      categories.map((c) => [c.id, { id: c.id, type: c.type, archived: c.archived_at !== null }]),
+    ),
     project: p ? { id: p.id, archived: p.archived_at !== null } : null,
     userExists: (user?.results.length ?? 0) > 0,
   };
@@ -239,7 +257,7 @@ function resolve(draft: Draft, refs: Refs, targets: ReadonlySet<Target>): Values
       } else values.toAmountMinor = draft.toAmountMinor;
     }
   } else {
-    const category = refs.category;
+    const category = draft.categoryId ? refs.categories.get(draft.categoryId) : undefined;
     if (!category) issue("categoryId", "Category not found");
     else if (category.type !== draft.kind) issue("categoryId", `Choose an ${draft.kind} category`);
     else if (category.archived && targets.has("categoryId")) issue("categoryId", "Category is archived");
@@ -367,7 +385,11 @@ type Restore = NonNullable<EntryCreate["restore"]>;
 function restoredMatches(restore: Restore, row: EntryRow): boolean {
   const same = (stored: string | null, wanted: string | null | undefined) =>
     stored === null || stored === (wanted ?? null);
-  return same(row.fingerprint, restore.fingerprint) && same(row.import_batch_id, restore.importBatchId);
+  return (
+    same(row.fingerprint, restore.fingerprint) &&
+    same(row.import_batch_id, restore.importBatchId) &&
+    same(row.receipt_id, restore.receiptId)
+  );
 }
 
 /** SQL guard: account (?5) and optional to-account (?7) still have the validated currencies (?19, ?20). */
@@ -410,25 +432,44 @@ export async function createEntry(
     restore ? new Set() : new Set<Target>(["accountId", "toAccountId", "categoryId", "projectId"]),
   );
   const value = await baseValueFor(d1, values, refs);
-  const now = nowIso();
+  const { meta } = await entryInsert(d1, input.id, values, refs, value, nowIso(), restore).run();
+
+  const row = await readRow(d1, input.id);
+  if (!row) throw ACCOUNT_CURRENCY_CHANGED;
+  // A concurrent create with the same id won the race: treat ours as a retry.
+  if (meta.changes === 0) return replay(row);
+  return { status: 201, entry: toEntry(row) };
+}
+
+function entryInsert(
+  d1: D1Database,
+  id: string,
+  values: Values,
+  refs: Refs,
+  value: BaseValue,
+  now: string,
+  restore?: Restore,
+  receiptId?: string,
+) {
   // The insert only lands while the accounts still have the currencies the amounts were validated
   // against, so a concurrent currency change can't leave an entry in the wrong currency. A restored
   // fingerprint is dropped when another row holds it (a re-import), so the unique index never fails,
   // and the batch is dropped when that import was undone.
-  const { meta } = await d1
+  return d1
     .prepare(
       `INSERT INTO entries (id, kind, date, user_id, account_id, account_amount_minor, to_account_id,
          to_amount_minor, orig_currency, orig_amount_minor, base_amount_minor, fx_state, rate_scaled,
          rate_date, category_id, project_id, notes, fingerprint, import_batch_id, version, created_at,
-         updated_at)
+         updated_at, receipt_id)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
          CASE WHEN NOT EXISTS (SELECT 1 FROM entries WHERE fingerprint = ?21) THEN ?21 END,
-         (SELECT id FROM import_batches WHERE id = ?22), 1, ?18, ?18
+         (SELECT id FROM import_batches WHERE id = ?22), 1, ?18, ?18,
+         (SELECT id FROM receipts WHERE id = ?23 AND ?2 = 'expense')
        WHERE ${CURRENCIES_UNCHANGED}
        ON CONFLICT (id) DO NOTHING`,
     )
     .bind(
-      input.id,
+      id,
       values.kind,
       values.date,
       values.userId,
@@ -450,14 +491,57 @@ export async function createEntry(
       values.toAccountId ? (refs.accounts.get(values.toAccountId)?.currency ?? null) : null,
       restore?.fingerprint ?? null,
       restore?.importBatchId ?? null,
-    )
-    .run();
+      receiptId ?? restore?.receiptId ?? null,
+    );
+}
 
-  const row = await readRow(d1, input.id);
-  if (!row) throw ACCOUNT_CURRENCY_CHANGED;
-  // A concurrent create with the same id won the race: treat ours as a retry.
-  if (meta.changes === 0) return replay(row);
-  return { status: 201, entry: toEntry(row) };
+export async function prepareReceiptExpenses(
+  d1: D1Database,
+  userId: string,
+  receipt: ReceiptSave,
+  totals: Map<string, number>,
+  now: string,
+): Promise<D1PreparedStatement[]> {
+  const refs = await loadRefs(
+    d1,
+    { accountIds: [receipt.accountId], categoryId: null, projectId: null, userId },
+    [...totals.keys()],
+  );
+  if (refs.accounts.get(receipt.accountId)?.currency !== receipt.currency) {
+    throw invalid([{ path: ["accountId"], message: "Choose an active account in the receipt currency" }]);
+  }
+  const targets = new Set<Target>(["accountId", "categoryId"]);
+  const resolved = Array.from(totals, ([categoryId, amountMinor]) => {
+    const id = v7();
+    const draft = draftFromCreate(
+      {
+        kind: "expense",
+        id,
+        date: receipt.date,
+        accountId: receipt.accountId,
+        amountMinor,
+        currency: receipt.currency,
+        categoryId,
+        notes: receipt.merchant,
+      },
+      userId,
+    );
+    return { id, values: resolve(draft, refs, targets) };
+  });
+  const valuation = {
+    accountCurrency: receipt.currency,
+    baseCurrency: refs.household.baseCurrency,
+    entryDate: receipt.date,
+    today: refs.household.today,
+  };
+  const snapshot = await loadBaseValueSnapshot(d1, valuation);
+  return resolved.map(({ id, values }) => {
+    const value = baseValueFromSnapshot(
+      { ...valuation, accountAmountMinor: values.accountAmountMinor },
+      snapshot,
+    );
+    return entryInsert(d1, id, values, refs, value, now, undefined, receipt.scanId);
+  });
 }
 
 function draftFromPatch(existing: EntryRow, patch: EntryPatch, refs: Refs, issues: ValidationIssue[]): Draft {
