@@ -122,10 +122,27 @@ describe("POST /api/setup", () => {
     const { results: categories } = await db
       .prepare("SELECT id, type, parent_id, name, colour FROM categories")
       .all<{ id: string; type: string; parent_id: string | null; name: string; colour: string | null }>();
-    const groceries = categories.find((c) => c.name === "Groceries");
-    const food = categories.find((c) => c.name === "Food");
-    expect(food).toMatchObject({ type: "expense", parent_id: null, colour: "#e8590c" });
-    expect(groceries).toMatchObject({ type: "expense", parent_id: food?.id, colour: null });
+    const essentials = categories.find((c) => c.name === "Weekly Essentials");
+    const restaurant = categories.find((c) => c.name === "Restaurant");
+    expect(essentials).toMatchObject({ type: "expense", parent_id: null, colour: "#e8590c" });
+    expect(restaurant).toMatchObject({ type: "expense", parent_id: null });
+    expect(
+      categories
+        .filter((c) => c.parent_id === essentials?.id)
+        .map((c) => c.name)
+        .sort(),
+    ).toEqual([
+      "Bakery",
+      "Dairy & Eggs",
+      "Fruit & Vegetables",
+      "Household Supplies",
+      "Meat & Seafood",
+      "Pantry & Frozen",
+      "Personal Care",
+      "Snacks & Drinks",
+    ]);
+    expect(categories.some((c) => c.parent_id === restaurant?.id)).toBe(false);
+    expect(categories.some((c) => c.name === "Food")).toBe(false);
     expect(categories.some((c) => c.type === "income" && c.name === "Salary")).toBe(true);
 
     const cookie = /__Host-bb_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "")?.[1];
