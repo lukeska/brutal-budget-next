@@ -119,12 +119,12 @@ export const receiptsRoutes = new Hono<AppEnv>()
         console.info("receipt_scan_rate_limited");
         throw new HttpError(429, "rate_limited", { message: "Too many scans. Try again in a minute." });
       }
-      const groqKey = c.env.GROQ_API_KEY?.trim();
+      const groqKey = mime === "application/pdf" ? undefined : c.env.GROQ_API_KEY?.trim();
       const extraction =
         mime !== "application/pdf" && groqKey
           ? await extractGroqReceipt(groqKey, mime, base64)
           : await extractReceipt(c.env.AI, mime, base64, c.env.RECEIPT_SCAN_MODEL === "clairic-flash");
-      const categorized = await categorizeReceipt(c.env.AI, c.env.DB, extraction.items);
+      const categorized = await categorizeReceipt(c.env.AI, c.env.DB, extraction, groqKey);
       const scanId = crypto.randomUUID();
       const proof = await scanProof(c.env.AUTH_SECRET, c.var.user.id, scanId, fileDigest);
       return c.json<ReceiptScan>({

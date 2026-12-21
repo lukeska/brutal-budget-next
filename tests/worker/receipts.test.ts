@@ -33,7 +33,7 @@ const run = vi.fn(async (model: string): Promise<unknown> => {
       },
     };
   }
-  return { choices: [{ message: { content: JSON.stringify({ categories: ["food", "cleaning"] }) } }] };
+  return { choices: [{ message: { content: JSON.stringify({ categories: [2, 1] }) } }] };
 });
 
 const limit = vi.fn(async () => ({ success: true }));
@@ -196,6 +196,21 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
     // Constructing the real Worker request also validates compatibility-gated fetch options.
     const request = new Request(input, init);
     expect(request.redirect).toBe("manual");
+    const body = await request.json<{ messages: { role: string; content: string }[] }>();
+    if (body.messages[0]?.role === "system") {
+      expect(JSON.parse(body.messages[1]?.content ?? "")).toEqual({
+        merchant: "Market",
+        items: ["APPLES 1,2 KG", "SOAP"],
+        categories: [
+          { number: 1, name: "Shopping > Cleaning" },
+          { number: 2, name: "Shopping > Food" },
+          { number: 3, name: "Shopping" },
+        ],
+      });
+      return Response.json({
+        choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ categories: [2, 1] }) } }],
+      });
+    }
     return Response.json({
       choices: [
         {
@@ -225,6 +240,7 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
     totalMinor: 4280,
     basketDiscountMinor: 0,
     incomplete: false,
+    categorizationFailed: false,
     items: [
       { amountMinor: 3610, discountMinor: 200, categoryId: "food" },
       { amountMinor: 870, discountMinor: 0, categoryId: "cleaning" },
@@ -239,9 +255,43 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
       { content: [expect.any(Object), { image_url: { url: `data:image/jpeg;base64,${photo.base64}` } }] },
     ],
   });
-  expect(run.mock.calls).toEqual([["@cf/qwen/qwen3.8-27b", expect.any(Object)]]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(run).not.toHaveBeenCalled();
   expect((await call("POST", "", { ...result.review, accountId: "joint" })).status).toBe(201);
   expect(await accountBalances(DB)).toMatchObject({ joint: 5720 });
+});
+
+it("preserves the Groq photo review when the category request hits a usage limit", async () => {
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                merchant: "Market",
+                date: "2026-10-01",
+                currency: "EUR",
+                total: 4.2,
+                basket_discount: null,
+                items: [{ label: "APPLES", line_price: 4.2, item_discount: null }],
+              }),
+            },
+          },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 429 }));
+  const response = await scanWithGroq(photo);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    review: {
+      totalMinor: 420,
+      categorizationFailed: true,
+      items: [{ label: "APPLES", amountMinor: 420, categoryId: null }],
+    },
+  });
 });
 
 it("keeps PDFs on Clairic even when a Groq key is configured", async () => {
