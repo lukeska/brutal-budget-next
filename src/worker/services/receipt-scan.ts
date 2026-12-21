@@ -228,6 +228,7 @@ function groqCompletion(
   messages: { role: "system" | "user"; content: string | object[] }[],
   maxCompletionTokens: number,
   timeoutMs: number,
+  responseFormat: object = { type: "json_object" },
 ) {
   return fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -237,7 +238,7 @@ function groqCompletion(
     body: JSON.stringify({
       model,
       messages,
-      response_format: { type: "json_object" },
+      response_format: responseFormat,
       temperature: 0,
       reasoning_effort: "low",
       max_completion_tokens: maxCompletionTokens,
@@ -337,6 +338,21 @@ const suggestionsSchema = z.object({
 
 const categoryModel = "@cf/qwen/qwen3.8-27b";
 const groqCategoryModel = "openai/gpt-oss-20b";
+const categoryResponseFormat = {
+  type: "json_schema",
+  json_schema: {
+    name: "category_suggestions",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        categories: { type: "array", items: { type: ["integer", "null"] } },
+      },
+      required: ["categories"],
+      additionalProperties: false,
+    },
+  },
+} as const;
 
 async function categoryCompletion(
   ai: Ai,
@@ -346,10 +362,23 @@ async function categoryCompletion(
 ) {
   if (groqKey) {
     // The result only contains one number or null per item, plus the model's reasoning tokens.
-    const maxCompletionTokens = Math.max(1024, itemCount * 6 + 256);
-    const response = await groqCompletion(groqKey, groqCategoryModel, messages, maxCompletionTokens, 15_000);
+    const maxCompletionTokens = 1536 + itemCount * 6;
+    const response = await groqCompletion(
+      groqKey,
+      groqCategoryModel,
+      messages,
+      maxCompletionTokens,
+      15_000,
+      categoryResponseFormat,
+    );
     if (!response.ok) {
-      console.warn("groq_receipt_categories_request_failed", { status: response.status });
+      const error = z
+        .object({ error: z.object({ code: z.enum(["json_validate_failed", "rate_limit_exceeded"]) }) })
+        .safeParse(await response.json().catch(() => null)).data;
+      console.warn("groq_receipt_categories_request_failed", {
+        status: response.status,
+        code: error?.error.code,
+      });
       throw new Error("Category suggestions request failed");
     }
     const result = groqResponse.parse(await response.json());

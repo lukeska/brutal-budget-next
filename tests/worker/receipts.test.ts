@@ -258,8 +258,11 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({
     model: "openai/gpt-oss-20b",
-    max_completion_tokens: 1024,
     reasoning_effort: "low",
+    response_format: {
+      type: "json_schema",
+      json_schema: { strict: true, schema: { required: ["categories"], additionalProperties: false } },
+    },
   });
   expect(run).not.toHaveBeenCalled();
   expect((await call("POST", "", { ...result.review, accountId: "joint" })).status).toBe(201);
