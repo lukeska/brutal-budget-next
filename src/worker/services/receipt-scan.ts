@@ -224,10 +224,10 @@ const groqResponse = z.object({
 
 function groqCompletion(
   key: string,
+  model: string,
   messages: { role: "system" | "user"; content: string | object[] }[],
   maxCompletionTokens: number,
   timeoutMs: number,
-  reasoningEffort: "low" | "none",
 ) {
   return fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -235,11 +235,11 @@ function groqCompletion(
     redirect: "manual",
     signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
-      model: GROQ_MODEL,
+      model,
       messages,
       response_format: { type: "json_object" },
       temperature: 0,
-      reasoning_effort: reasoningEffort,
+      reasoning_effort: "low",
       max_completion_tokens: maxCompletionTokens,
       stream: false,
     }),
@@ -257,6 +257,7 @@ export async function extractGroqReceipt(
   try {
     const response = await groqCompletion(
       key,
+      GROQ_MODEL,
       [
         {
           role: "user",
@@ -279,7 +280,6 @@ export async function extractGroqReceipt(
       ],
       4096,
       60_000,
-      "low",
     );
     if (response.status === 429) {
       throw new HttpError(429, "receipt_provider_rate_limited", {
@@ -336,6 +336,7 @@ const suggestionsSchema = z.object({
 });
 
 const categoryModel = "@cf/qwen/qwen3.8-27b";
+const groqCategoryModel = "openai/gpt-oss-20b";
 
 async function categoryCompletion(
   ai: Ai,
@@ -344,10 +345,9 @@ async function categoryCompletion(
   groqKey?: string,
 ) {
   if (groqKey) {
-    // The result only contains one number or null per item. Leave room in Groq's
-    // shared token limit for the preceding photo extraction.
-    const maxCompletionTokens = Math.max(256, itemCount * 4 + 32);
-    const response = await groqCompletion(groqKey, messages, maxCompletionTokens, 15_000, "none");
+    // The result only contains one number or null per item, plus the model's reasoning tokens.
+    const maxCompletionTokens = Math.max(1024, itemCount * 6 + 256);
+    const response = await groqCompletion(groqKey, groqCategoryModel, messages, maxCompletionTokens, 15_000);
     if (!response.ok) {
       console.warn("groq_receipt_categories_request_failed", { status: response.status });
       throw new Error("Category suggestions request failed");
@@ -380,7 +380,7 @@ export async function categorizeReceipt(ai: Ai, d1: D1Database, receipt: Extract
     .all<{ id: string; name: string; parentName: string | null }>();
   if (!categories.length || !items.some((item) => item.label)) return true;
   const start = Date.now();
-  const model = groqKey ? GROQ_MODEL : categoryModel;
+  const model = groqKey ? groqCategoryModel : categoryModel;
   try {
     const result = await categoryCompletion(
       ai,
