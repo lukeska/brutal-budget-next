@@ -261,7 +261,7 @@ function ReceiptReviewForm({
         {review.incomplete && (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
-            The scan may have missed items. I checked the receipt and corrected the list.
+            The scan may have missed or repeated items. I checked the receipt and corrected the list.
           </label>
         )}
         <ol aria-label="Receipt items" className="space-y-2">

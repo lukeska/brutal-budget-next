@@ -38,6 +38,8 @@ Add one in the dashboard under the Worker → **Settings → Domains & Routes**.
 
 Receipt import is enabled in the production Worker for development testing. The deploy command applies the receipt migration before publishing the Worker. Set `RECEIPTS_ENABLED` to `"false"` on deployments where receipt import should be hidden.
 
+Add a `GROQ_API_KEY` **runtime Worker secret** to use Groq Qwen 3.8 27B for receipt photos. Without that secret, photo extraction continues to use Clairic. PDF extraction stays on Clairic, and category suggestions use the text-only Workers AI call for both paths. Groq receives the photo for extraction. If Groq returns a usage limit, the app asks the user to retry later.
+
 1. Scan the same set of redacted supermarket receipts with the default Clairic model and with `RECEIPT_SCAN_MODEL` set to `"clairic-flash"`. Compare the printed total and all item amounts against the receipts. Include long receipts, weighted products, decimal commas, and item and basket discounts. Switch to Flash only if it matches Clairic on the sample.
 2. Check the phone camera and PDF picker. Confirm that edits and discounts balance before an import saves. Save a €42.80 example split into €34.10 for food and €8.70 for cleaning and check the account balance, both expense rows, and their shared receipt link. Upload the same file again and verify the account balance stays the same.
 3. Check Workers Logs for scan time, inference errors, token counts, and rate-limit events. Check the Workers AI dashboard for actual usage. Receipt files, extracted text, and model payloads are excluded from application logs.

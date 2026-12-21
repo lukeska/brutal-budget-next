@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { ReceiptDetails, ReceiptResult, ReceiptSave, ReceiptScan } from "@shared/schemas/receipt";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../../src/worker/app";
 import { sha256Hex } from "../../src/worker/lib/crypto";
 import { accountBalances } from "../../src/worker/services/entries";
@@ -13,7 +13,7 @@ const token = "receipt-session";
 const userId = "receipt-partner";
 const upload = { mime: "application/pdf", base64: btoa("%PDF-1.7\nSynthetic receipt fixture") };
 
-const run = vi.fn(async (model: string) => {
+const run = vi.fn(async (model: string): Promise<unknown> => {
   if (model === "@cf/cloudflare/clairic") {
     return {
       answers: {
@@ -44,6 +44,7 @@ function call(
   enabled = "true",
   signedIn = true,
   requestOrigin = origin,
+  groqKey?: string,
 ) {
   return app.request(
     `${origin}/api/receipts${path}`,
@@ -63,9 +64,12 @@ function call(
       RECEIPTS_ENABLED: enabled,
       RECEIPT_SCAN_RATE_LIMITER: { limit },
       AI: { run } as unknown as Ai,
+      GROQ_API_KEY: groqKey,
     },
   );
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   run.mockClear();
@@ -155,5 +159,99 @@ it("blocks disabled scans, invalid files, missing sessions and foreign origins b
   expect((await call("POST", "/scan", upload, "true", false)).status).toBe(401);
   expect((await call("POST", "/scan", upload, "true", true, "https://other.test")).status).toBe(403);
   expect((await call("POST", "/scan", { ...upload, mime: "image/png" })).status).toBe(422);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("flags a repeated run for review while preserving the original rows", async () => {
+  const row = { label: "Pastry", amount: 7, discount: null, hasDiscount: false };
+  run.mockResolvedValueOnce({
+    answers: {
+      merchant: { value: "Market" },
+      date: { value: null },
+      currency: { value: "EUR" },
+      total: { value: "21,00" },
+      basketDiscount: { value: null },
+      hasBasketDiscount: { value: false },
+      itemCount: { value: 3 },
+      items: { value: [row, row, row] },
+    },
+  });
+  const response = await call("POST", "/scan", upload);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    review: {
+      date: null,
+      incomplete: true,
+      items: Array.from({ length: 3 }, () => ({ label: row.label, amountMinor: 700, discountMinor: 0 })),
+    },
+  });
+});
+
+const photo = { mime: "image/jpeg", base64: btoa("\xff\xd8\xffsynthetic") };
+const scanWithGroq = (file: typeof photo) =>
+  call("POST", "/scan", file, "true", true, origin, "test-groq-key");
+
+it("uses Groq for photos, then categorizes and saves integer minor units with the existing flow", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            content: JSON.stringify({
+              merchant: "Market",
+              date: "2026-10-01",
+              currency: "EUR",
+              total: 42.8,
+              basket_discount: null,
+              items: [
+                { label: "APPLES 1,2 KG", line_price: 36.1, item_discount: "2,00" },
+                { label: "SOAP", line_price: "8,70", item_discount: null },
+              ],
+            }),
+          },
+        },
+      ],
+    }),
+  );
+  const response = await scanWithGroq(photo);
+  expect(response.status, await response.clone().text()).toBe(200);
+  const result = await response.json<ReceiptScan>();
+  if (!("review" in result)) throw new Error("Expected a receipt review");
+  expect(result.review).toMatchObject({
+    totalMinor: 4280,
+    basketDiscountMinor: 0,
+    incomplete: false,
+    items: [
+      { amountMinor: 3610, discountMinor: 200, categoryId: "food" },
+      { amountMinor: 870, discountMinor: 0, categoryId: "cleaning" },
+    ],
+  });
+  const [url, request] = fetch.mock.calls[0] ?? [];
+  expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+  expect(new Headers(request?.headers).get("Authorization")).toBe("Bearer test-groq-key");
+  expect(JSON.parse(String(request?.body))).toMatchObject({
+    model: "qwen/qwen3.8-27b",
+    messages: [
+      { content: [expect.any(Object), { image_url: { url: `data:image/jpeg;base64,${photo.base64}` } }] },
+    ],
+  });
+  expect(run.mock.calls).toEqual([["@cf/qwen/qwen3.8-27b", expect.any(Object)]]);
+  expect((await call("POST", "", { ...result.review, accountId: "joint" })).status).toBe(201);
+  expect(await accountBalances(DB)).toMatchObject({ joint: 5720 });
+});
+
+it("keeps PDFs on Clairic even when a Groq key is configured", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  expect((await scanWithGroq(upload)).status).toBe(200);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(run.mock.calls[0]?.[0]).toBe("@cf/cloudflare/clairic");
+});
+
+it("reports the Groq usage limit without falling back to another provider", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 429 }));
+  const response = await scanWithGroq(photo);
+  expect(response.status).toBe(429);
+  expect(await response.json()).toMatchObject({ error: "receipt_provider_rate_limited" });
   expect(run).not.toHaveBeenCalled();
 });

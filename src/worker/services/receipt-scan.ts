@@ -11,7 +11,11 @@ const moneyField = (instructions: string) => ({ type: "number", decimals: 2, ins
 const receiptItemLimit = 32;
 const receiptFields = {
   merchant: { type: "text", instructions: "Printed store name for this supermarket receipt." },
-  date: { type: "date", instructions: "Printed purchase date. Leave unreadable values null." },
+  date: {
+    type: "date",
+    source_only: true,
+    instructions: "Purchase date explicitly printed on this receipt. Leave missing or unreadable dates null.",
+  },
   currency: {
     type: "text",
     instructions:
@@ -20,11 +24,15 @@ const receiptFields = {
   total: moneyField("Final printed purchase total after discounts. Do not use cash tendered or change."),
   basketDiscount: moneyField(
     "Add up the absolute values of separately printed basket-wide coupon, loyalty or other discount deductions. " +
-      "For example, a basket line LOYALTY DISCOUNT -0,01 means 0.01. Exclude summaries and item-level discounts.",
+      "Count only deductions in the transaction before the final payable total. " +
+      "A savings summary such as Samlet rabat or Total savings is not a deduction. " +
+      "Exclude discounts linked to an individual item.",
   ),
   hasBasketDiscount: {
     type: "boolean",
-    instructions: "Is there a separate basket-wide discount line? Return false when no such line is printed.",
+    instructions:
+      "Is a separate basket-wide deduction printed before the final payable total? " +
+      "Ignore cumulative savings summaries and item-level discounts. Return false if no basket deduction is printed.",
   },
   itemCount: {
     type: "number",
@@ -37,8 +45,9 @@ const receiptFields = {
     type: "list",
     max_items: receiptItemLimit,
     instructions:
-      "Every purchased line in print order, including repeated products and charged fees. " +
-      "Keep weighted products on one line. Exclude subtotals, payment details, and discount rows.",
+      "Return each physical purchase row exactly once in print order. Include charged fees. " +
+      "A printed multiplier or weight belongs to one purchase row. Repeat a product only if there are " +
+      "separate physical rows for it. Stop at the total. Exclude payments, discount rows, and summaries.",
     items: {
       type: "object",
       properties: {
@@ -78,6 +87,12 @@ const rowSchema = z.object({
   hasDiscount: z.unknown().optional(),
 });
 
+const merchantName = z.string().trim().min(1).max(200);
+const scanFailure = () =>
+  new HttpError(502, "receipt_scan_failed", {
+    message: "We couldn't read this receipt. Retry or choose another file.",
+  });
+
 function minorAmount(value: unknown, currency: CurrencyCode | null): number | null {
   if (!currency || (typeof value !== "string" && typeof value !== "number")) return null;
   const parsed = parseAmount(String(value), currency);
@@ -88,6 +103,29 @@ function discountAmount(value: unknown, printed: unknown, currency: CurrencyCode
   const amount = minorAmount(value, currency);
   if (amount === 0 && printed === true) return null;
   return amount ?? (printed === false ? 0 : null);
+}
+
+// A repeated run can be real. Keep the rows editable and require confirmation instead of deleting them.
+function hasRepeatedRows(items: ReceiptReview["items"]): boolean {
+  return items.some(
+    (item, index) =>
+      item.label !== "" &&
+      [items[index - 1], items[index - 2]].every(
+        (row) =>
+          row?.label === item.label &&
+          row.amountMinor === item.amountMinor &&
+          row.discountMinor === item.discountMinor,
+      ),
+  );
+}
+
+function requireReadableReceipt(receipt: Extraction): Extraction {
+  if (!receipt.items.length && !receipt.merchant && receipt.totalMinor === null) {
+    throw new HttpError(422, "receipt_unreadable", {
+      message: "No receipt details were readable. Retry or choose another file.",
+    });
+  }
+  return receipt;
 }
 
 export async function extractReceipt(
@@ -116,15 +154,13 @@ export async function extractReceipt(
     });
   } catch {
     console.warn("receipt_extraction_failed", { model, ms: Date.now() - start });
-    throw new HttpError(502, "receipt_scan_failed", {
-      message: "We couldn't read this receipt. Retry or choose another file.",
-    });
+    throw scanFailure();
   }
   const value = (key: string) => {
     const answer = response.answers[key];
     return answer?.valid === false ? null : answer?.value;
   };
-  const merchant = z.string().trim().min(1).max(200).safeParse(value("merchant")).data ?? null;
+  const merchant = merchantName.safeParse(value("merchant")).data ?? null;
   const date = isoDate.safeParse(value("date")).data ?? null;
   const currency = currencyCode.safeParse(value("currency")).data ?? null;
   const totalMinor = minorAmount(value("total"), currency);
@@ -140,12 +176,7 @@ export async function extractReceipt(
       categoryId: null,
     };
   });
-  if (!items.length && !merchant && totalMinor === null) {
-    throw new HttpError(422, "receipt_unreadable", {
-      message: "No receipt details were readable. Retry or choose another file.",
-    });
-  }
-  return {
+  return requireReadableReceipt({
     merchant,
     date,
     currency,
@@ -154,12 +185,131 @@ export async function extractReceipt(
     items,
     incomplete:
       response.truncated === true ||
+      hasRepeatedRows(items) ||
       response.answers.items?.complete === false ||
       !Array.isArray(rows) ||
       rows.length >= receiptItemLimit ||
       (itemCount !== undefined && itemCount !== items.length) ||
       items.length === 0,
-  };
+  });
+}
+
+const GROQ_MODEL = "qwen/qwen3.8-27b";
+const groqMoney = z.union([z.number(), z.string().max(32)]).nullable();
+const groqReceipt = z.object({
+  merchant: z.string().nullable(),
+  date: z.string().nullable(),
+  currency: z.string().nullable(),
+  total: groqMoney,
+  basket_discount: groqMoney,
+  items: z.array(
+    z.object({
+      label: z.string().nullable(),
+      line_price: groqMoney,
+      item_discount: groqMoney,
+    }),
+  ),
+});
+const groqResponse = z.object({
+  choices: z
+    .array(
+      z.object({
+        finish_reason: z.string(),
+        message: z.object({ content: z.string() }),
+      }),
+    )
+    .nonempty(),
+  usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).optional(),
+});
+
+export async function extractGroqReceipt(
+  key: string,
+  mime: Exclude<Mime, "application/pdf">,
+  base64: string,
+): Promise<Extraction> {
+  const start = Date.now();
+  let extracted: z.infer<typeof groqReceipt>;
+  let complete: boolean;
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text:
+                  "Transcribe this supermarket receipt. Return only JSON with merchant, date (YYYY-MM-DD or null if not printed), " +
+                  "currency (ISO code or null), total, basket_discount, and items. Each item must have label, " +
+                  "line_price (the far-right extended amount), and item_discount (positive amount or null). " +
+                  "Read one entry per physical product row, in print order. Keep any quantity in the same row. " +
+                  "Apply separately printed item discounts once to the item they belong to. Exclude totals, tax, " +
+                  "payment details, and savings summaries. Use null when there is no discount and the string " +
+                  '"unreadable" when a discount is printed but its amount is unreadable. ' +
+                  "Preserve the printed amounts even if they do not balance.",
+              },
+              { type: "image_url", image_url: { url: `data:${mime};base64,${base64}` } },
+            ],
+          },
+        ],
+        response_format: { type: "json_object" },
+        temperature: 0,
+        reasoning_effort: "low",
+        max_completion_tokens: 4096,
+        stream: false,
+      }),
+    });
+    if (response.status === 429) {
+      throw new HttpError(429, "receipt_provider_rate_limited", {
+        message: "The receipt scanner reached its usage limit. Try again later.",
+      });
+    }
+    if (!response.ok) {
+      console.warn("groq_receipt_request_failed", { status: response.status });
+      throw scanFailure();
+    }
+    const {
+      choices: [choice],
+      usage,
+    } = groqResponse.parse(await response.json());
+    if (!choice) throw scanFailure();
+    extracted = groqReceipt.parse(JSON.parse(choice.message.content));
+    complete = choice.finish_reason === "stop";
+    console.info("receipt_extraction", {
+      model: GROQ_MODEL,
+      ms: Date.now() - start,
+      inputTokens: usage?.prompt_tokens,
+      outputTokens: usage?.completion_tokens,
+    });
+  } catch (error) {
+    console.warn("receipt_extraction_failed", { model: GROQ_MODEL, ms: Date.now() - start });
+    if (error instanceof HttpError) throw error;
+    throw scanFailure();
+  }
+  const currency = currencyCode.safeParse(extracted.currency).data ?? null;
+  const items = extracted.items.slice(0, RECEIPT_MAX_ITEMS).map((item) => ({
+    label: merchantName.safeParse(item.label).data ?? "",
+    amountMinor: minorAmount(item.line_price, currency),
+    discountMinor: item.item_discount === null ? 0 : minorAmount(item.item_discount, currency),
+    categoryId: null,
+  }));
+  return requireReadableReceipt({
+    merchant: merchantName.safeParse(extracted.merchant).data ?? null,
+    date: isoDate.safeParse(extracted.date).data ?? null,
+    currency,
+    totalMinor: minorAmount(extracted.total, currency),
+    basketDiscountMinor:
+      extracted.basket_discount === null ? 0 : minorAmount(extracted.basket_discount, currency),
+    items,
+    incomplete:
+      !complete || hasRepeatedRows(items) || extracted.items.length !== items.length || !items.length,
+  });
 }
 
 export const ACTIVE_EXPENSE_CATEGORIES = `FROM categories c LEFT JOIN categories p ON p.id = c.parent_id

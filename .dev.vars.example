@@ -3,3 +3,5 @@
 # Generate with: openssl rand -base64 48
 AUTH_SECRET=
 SETUP_TOKEN=
+# Optional. Enables Groq Qwen 3.8 27B vision for receipt photos.
+GROQ_API_KEY=
