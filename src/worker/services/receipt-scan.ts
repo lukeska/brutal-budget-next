@@ -234,7 +234,7 @@ export async function extractGroqReceipt(
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(60_000),
       body: JSON.stringify({
         model: GROQ_MODEL,

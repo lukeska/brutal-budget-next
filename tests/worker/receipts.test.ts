@@ -192,8 +192,11 @@ const scanWithGroq = (file: typeof photo) =>
   call("POST", "/scan", file, "true", true, origin, "test-groq-key");
 
 it("uses Groq for photos, then categorizes and saves integer minor units with the existing flow", async () => {
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    Response.json({
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    // Constructing the real Worker request also validates compatibility-gated fetch options.
+    const request = new Request(input, init);
+    expect(request.redirect).toBe("manual");
+    return Response.json({
       choices: [
         {
           finish_reason: "stop",
@@ -212,8 +215,8 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
           },
         },
       ],
-    }),
-  );
+    });
+  });
   const response = await scanWithGroq(photo);
   expect(response.status, await response.clone().text()).toBe(200);
   const result = await response.json<ReceiptScan>();
@@ -253,5 +256,21 @@ it("reports the Groq usage limit without falling back to another provider", asyn
   const response = await scanWithGroq(photo);
   expect(response.status).toBe(429);
   expect(await response.json()).toMatchObject({ error: "receipt_provider_rate_limited" });
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("rejects a provider redirect without sending the receipt or token to the redirect target", async () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      new Response(null, { status: 307, headers: { Location: "https://example.test/redirect" } }),
+    );
+  const response = await scanWithGroq(photo);
+  expect(response.status).toBe(502);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith(
+    "https://api.groq.com/openai/v1/chat/completions",
+    expect.objectContaining({ redirect: "manual" }),
+  );
   expect(run).not.toHaveBeenCalled();
 });
