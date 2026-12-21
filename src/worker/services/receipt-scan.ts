@@ -227,6 +227,7 @@ function groqCompletion(
   messages: { role: "system" | "user"; content: string | object[] }[],
   maxCompletionTokens: number,
   timeoutMs: number,
+  reasoningEffort: "low" | "none",
 ) {
   return fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -238,7 +239,7 @@ function groqCompletion(
       messages,
       response_format: { type: "json_object" },
       temperature: 0,
-      reasoning_effort: "low",
+      reasoning_effort: reasoningEffort,
       max_completion_tokens: maxCompletionTokens,
       stream: false,
     }),
@@ -278,6 +279,7 @@ export async function extractGroqReceipt(
       ],
       4096,
       60_000,
+      "low",
     );
     if (response.status === 429) {
       throw new HttpError(429, "receipt_provider_rate_limited", {
@@ -338,10 +340,14 @@ const categoryModel = "@cf/qwen/qwen3.8-27b";
 async function categoryCompletion(
   ai: Ai,
   messages: { role: "system" | "user"; content: string }[],
+  itemCount: number,
   groqKey?: string,
 ) {
   if (groqKey) {
-    const response = await groqCompletion(groqKey, messages, 4096, 15_000);
+    // The result only contains one number or null per item. Leave room in Groq's
+    // shared token limit for the preceding photo extraction.
+    const maxCompletionTokens = Math.max(256, itemCount * 4 + 32);
+    const response = await groqCompletion(groqKey, messages, maxCompletionTokens, 15_000, "none");
     if (!response.ok) {
       console.warn("groq_receipt_categories_request_failed", { status: response.status });
       throw new Error("Category suggestions request failed");
@@ -398,6 +404,7 @@ export async function categorizeReceipt(ai: Ai, d1: D1Database, receipt: Extract
           }),
         },
       ],
+      items.length,
       groqKey,
     );
     const message = result.choices?.[0]?.message?.content;

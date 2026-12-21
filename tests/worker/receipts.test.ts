@@ -256,6 +256,10 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
     ],
   });
   expect(fetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toMatchObject({
+    max_completion_tokens: 256,
+    reasoning_effort: "none",
+  });
   expect(run).not.toHaveBeenCalled();
   expect((await call("POST", "", { ...result.review, accountId: "joint" })).status).toBe(201);
   expect(await accountBalances(DB)).toMatchObject({ joint: 5720 });
