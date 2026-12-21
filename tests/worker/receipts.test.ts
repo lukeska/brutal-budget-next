@@ -269,38 +269,44 @@ it("uses Groq for photos, then categorizes and saves integer minor units with th
   expect(await accountBalances(DB)).toMatchObject({ joint: 5720 });
 });
 
-it("preserves the Groq photo review when the category request hits a usage limit", async () => {
-  vi.spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(
-      Response.json({
-        choices: [
-          {
-            finish_reason: "stop",
-            message: {
-              content: JSON.stringify({
-                merchant: "Market",
-                date: "2026-10-01",
-                currency: "EUR",
-                total: 4.2,
-                basket_discount: null,
-                items: [{ label: "APPLES", line_price: 4.2, item_discount: null }],
-              }),
+it.each([true, false])(
+  "preserves the Groq photo review when category fallback success is %s",
+  async (fallback) => {
+    run.mockResolvedValueOnce(
+      fallback ? { choices: [{ message: { content: JSON.stringify({ categories: [2] }) } }] } : {},
+    );
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({
+                  merchant: "Market",
+                  date: "2026-10-01",
+                  currency: "EUR",
+                  total: 4.2,
+                  basket_discount: null,
+                  items: [{ label: "APPLES", line_price: 4.2, item_discount: null }],
+                }),
+              },
             },
-          },
-        ],
-      }),
-    )
-    .mockResolvedValueOnce(new Response(null, { status: 429 }));
-  const response = await scanWithGroq(photo);
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
-    review: {
-      totalMinor: 420,
-      categorizationFailed: true,
-      items: [{ label: "APPLES", amountMinor: 420, categoryId: null }],
-    },
-  });
-});
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const response = await scanWithGroq(photo);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      review: {
+        totalMinor: 420,
+        categorizationFailed: !fallback,
+        items: [{ label: "APPLES", amountMinor: 420, categoryId: fallback ? "food" : null }],
+      },
+    });
+  },
+);
 
 it("keeps PDFs on Clairic even when a Groq key is configured", async () => {
   const fetch = vi.spyOn(globalThis, "fetch");
