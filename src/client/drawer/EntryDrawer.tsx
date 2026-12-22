@@ -180,7 +180,7 @@ function parsedMinor(input: string, currency: CurrencyCode | undefined): number 
   return result.ok && result.minor > 0 ? result.minor : null;
 }
 
-/** Writes a rate-based prefill into a field the partner hasn't typed into. */
+/** Writes a rate-based prefill and reports when the field is still waiting for its current value. */
 function usePrefillField(
   prefill: Prefill,
   applies: boolean,
@@ -200,6 +200,7 @@ function usePrefillField(
   useEffect(() => {
     if (next !== null && next !== current) write(next);
   }, [next, current, write]);
+  return applies && !touched && (prefill.state === "loading" || (next !== null && next !== current));
 }
 
 function EntryFormSheet({
@@ -248,13 +249,7 @@ function EntryFormSheet({
     today: defaults.today,
   });
 
-  // A prefill still fetching its rate would save the previous conversion; a typed amount never waits.
-  const prefillLoading =
-    (showAccountAmount && !form.accountAmountTouched && accountPrefill.state === "loading") ||
-    (showToAmount && !form.toAmountTouched && toPrefill.state === "loading");
-  const canSave = online && !pending && !prefillLoading;
-
-  usePrefillField(
+  const accountPrefillPending = usePrefillField(
     accountPrefill,
     showAccountAmount,
     form.accountAmountTouched,
@@ -262,9 +257,16 @@ function EntryFormSheet({
     accountCurrency,
     (accountAmount) => onPrefill({ ...form, accountAmount }),
   );
-  usePrefillField(toPrefill, showToAmount, form.toAmountTouched, form.toAmount, toCurrency, (toAmount) =>
-    onPrefill({ ...form, toAmount }),
+  const toPrefillPending = usePrefillField(
+    toPrefill,
+    showToAmount,
+    form.toAmountTouched,
+    form.toAmount,
+    toCurrency,
+    (toAmount) => onPrefill({ ...form, toAmount }),
   );
+  const prefillPending = accountPrefillPending || toPrefillPending;
+  const canSave = online && !pending && !prefillPending;
 
   const set = (patch: Partial<EntryForm>) => {
     onChange({ ...form, ...patch });
@@ -307,7 +309,7 @@ function EntryFormSheet({
 
   /** Saves the form. A retry skips the offline check: it is the partner's explicit "try the network again". */
   const submit = async (retry = false) => {
-    if (pending || prefillLoading || (!online && !retry)) return;
+    if (pending || prefillPending || (!online && !retry)) return;
     const request = buildRequest();
     if ("errors" in request) {
       setErrors(request.errors);
@@ -373,6 +375,11 @@ function EntryFormSheet({
         <Notice icon={<IconWifiOff className="size-4 shrink-0" aria-hidden="true" />}>
           {OFFLINE_MESSAGE}
         </Notice>
+      )}
+      {online && prefillPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Getting the exchange rate. You can enter the converted amount manually.
+        </p>
       )}
       {problem?.type === "network" && (
         <Notice

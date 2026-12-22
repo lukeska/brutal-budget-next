@@ -387,6 +387,7 @@ describe("entry drawer", () => {
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-11-06" } });
     const save = screen.getByRole("button", { name: "Save" });
     await waitFor(() => expect(save).toBeDisabled());
+    expect(screen.getByText(/Getting the exchange rate/)).toBeInTheDocument();
     await user.click(save);
     expect(posts()).toHaveLength(0);
 
@@ -405,6 +406,7 @@ describe("entry drawer", () => {
       ),
     );
     await waitFor(() => expect(booked).toHaveValue("20.00"));
+    expect(screen.queryByText(/Getting the exchange rate/)).not.toBeInTheDocument();
     expect(save).toBeEnabled();
     await user.click(save);
     await waitFor(() => expect(posts()).toHaveLength(1));
