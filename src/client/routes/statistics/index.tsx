@@ -1,4 +1,4 @@
-import { type CurrencyCode, exponentOf, formatMinor } from "@shared/money";
+import { type CurrencyCode, exponentOf, formatWholeMinor } from "@shared/money";
 import type { StatsCategory, StatsResponse } from "@shared/schemas/stats";
 import { IconChevronLeft, IconChevronRight, IconClockHour4, IconTable } from "@tabler/icons-react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -32,8 +32,7 @@ import { Page } from "@/components/ui/page";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useMe } from "../../features/auth/use-me";
-import { type DisplayCurrency, useDisplayCurrency } from "../../features/display-currency";
+import { type DisplayCurrency, useDisplayCurrency, useHeaderCurrency } from "../../features/display-currency";
 import { useStats } from "../../features/stats/api";
 
 export const Route = createFileRoute("/statistics/")({
@@ -70,8 +69,8 @@ function compact(minor: number, currency: CurrencyCode): string {
 function StatisticsPage() {
   const [year, setYear] = useState(() => new Date().getFullYear());
   const { data, isPending, isError } = useStats(year);
-  const display = useDisplayCurrency(data);
-  const { data: me } = useMe();
+  const statsDisplay = useDisplayCurrency(data);
+  const display = useHeaderCurrency() ?? statsDisplay;
 
   const stepper = (
     <div className="flex items-center gap-1 self-start rounded-4xl bg-muted p-1">
@@ -86,19 +85,8 @@ function StatisticsPage() {
       </Button>
     </div>
   );
-  const actions = display.canToggle ? (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={display.toggle}
-      aria-pressed={display.currency !== data?.baseCurrency}
-    >
-      Show in {display.currency === data?.baseCurrency ? me?.secondaryCurrency : data?.baseCurrency}
-    </Button>
-  ) : null;
-
   return (
-    <Page title="Statistics" stepper={stepper} actions={actions}>
+    <Page title="Statistics" stepper={stepper}>
       {isPending ? (
         <div className="flex flex-col gap-6">
           <span className="sr-only">Loading…</span>
@@ -154,9 +142,9 @@ function YearStats({ data, display }: { data: StatsResponse; display: DisplayCur
         </p>
       )}
 
-      {currency !== data.baseCurrency && data.latestRates.date && (
+      {currency !== data.baseCurrency && display.rateDate && (
         <p className="text-sm text-muted-foreground">
-          Shown in {currency} at the rate of {data.latestRates.date}. Totals are kept in {data.baseCurrency}.
+          Shown in {currency} at the rate of {display.rateDate}. Totals are kept in {data.baseCurrency}.
         </p>
       )}
 
@@ -195,7 +183,7 @@ function Total({
           {label}
         </dt>
         <dd className="text-2xl font-semibold tracking-tight md:text-3xl">
-          <Money minor={minor} currency={currency} signed={signed} />
+          <Money whole minor={minor} currency={currency} signed={signed} />
         </dd>
       </CardContent>
     </Card>
@@ -245,7 +233,7 @@ function MoneyTooltip({
           <span className="flex flex-1 items-center justify-between gap-4 leading-none">
             <span className="text-muted-foreground">{name}</span>
             <span className="font-numbers font-medium text-foreground">
-              {formatMinor(value as number, currency)}
+              {formatWholeMinor(value as number, currency)}
             </span>
           </span>
         </>
@@ -271,7 +259,12 @@ function MonthlyBars({ data, display }: { data: StatsResponse; display: DisplayC
       description={
         <>
           {type === "expense" ? "Expenses" : "Income"} in {data.year}:{" "}
-          <Money minor={display.convert(total)} currency={display.currency} className="text-foreground" />
+          <Money
+            whole
+            minor={display.convert(total)}
+            currency={display.currency}
+            className="text-foreground"
+          />
         </>
       }
       aside={<TypeSwitch value={type} onChange={setType} />}
@@ -342,7 +335,12 @@ function CategoryShare({ data, display }: { data: StatsResponse; display: Displa
         rows.length > 0 ? (
           <>
             {periodName}:{" "}
-            <Money minor={display.convert(sum)} currency={display.currency} className="text-foreground" />
+            <Money
+              whole
+              minor={display.convert(sum)}
+              currency={display.currency}
+              className="text-foreground"
+            />
           </>
         ) : null
       }
@@ -386,7 +384,7 @@ function CategoryShare({ data, display }: { data: StatsResponse; display: Displa
                     <span className="truncate">{r.name}</span>
                   </span>
                   <span className="flex gap-3">
-                    <Money minor={display.convert(r.amount)} currency={display.currency} />
+                    <Money whole minor={display.convert(r.amount)} currency={display.currency} />
                     <span className="w-12 text-right font-numbers text-muted-foreground">
                       {pct.toFixed(1)}%
                     </span>
@@ -421,7 +419,7 @@ function NetLine({ data, display }: { data: StatsResponse; display: DisplayCurre
       title="Net by month"
       description={
         <>
-          Net for {data.year}: <Money minor={display.convert(net)} currency={display.currency} signed />
+          Net for {data.year}: <Money whole minor={display.convert(net)} currency={display.currency} signed />
         </>
       }
     >
@@ -492,13 +490,13 @@ function DataTable({ data, display }: { data: StatsResponse; display: DisplayCur
                     {MONTH_NAMES[i]}
                   </TableHead>
                   <TableCell className="text-right">
-                    <Money minor={convert(m.incomeMinor)} currency={currency} />
+                    <Money whole minor={convert(m.incomeMinor)} currency={currency} />
                   </TableCell>
                   <TableCell className="text-right">
-                    <Money minor={convert(m.expenseMinor)} currency={currency} />
+                    <Money whole minor={convert(m.expenseMinor)} currency={currency} />
                   </TableCell>
                   <TableCell className="text-right">
-                    <Money minor={convert(m.netMinor)} currency={currency} signed />
+                    <Money whole minor={convert(m.netMinor)} currency={currency} signed />
                   </TableCell>
                 </TableRow>
               ))}
@@ -540,11 +538,11 @@ function DataTable({ data, display }: { data: StatsResponse; display: DisplayCur
                   </TableHead>
                   {c.months.map((v, i) => (
                     <TableCell key={MONTH_LABELS[i]} className="text-right">
-                      <Money minor={convert(v)} currency={currency} />
+                      <Money whole minor={convert(v)} currency={currency} />
                     </TableCell>
                   ))}
                   <TableCell className="text-right font-medium">
-                    <Money minor={convert(c.totalMinor)} currency={currency} />
+                    <Money whole minor={convert(c.totalMinor)} currency={currency} />
                   </TableCell>
                 </TableRow>
               ))}

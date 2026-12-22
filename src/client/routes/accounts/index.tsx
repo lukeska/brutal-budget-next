@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Money } from "@/components/ui/money";
+import { DisplayMoney, Money } from "@/components/ui/money";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Page } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -140,7 +140,7 @@ function AccountRow({ account, canArchive }: { account: Account; canArchive: boo
               <span className="truncate font-medium">{account.name}</span>
               <Badge variant="secondary">{account.currency}</Badge>
             </span>
-            <Money
+            <DisplayMoney
               minor={account.balanceMinor}
               currency={account.currency}
               className="truncate text-2xl font-semibold"

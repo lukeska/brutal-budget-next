@@ -4,6 +4,7 @@ import { IconArrowsRightLeft, IconScale, IconTrash } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { type PointerEvent, useRef, useState } from "react";
 import { openEdit } from "../drawer/store";
+import type { DisplayCurrency } from "../features/display-currency";
 import { cn } from "../lib/cn";
 import { CategoryIcon } from "./CategoryIcon";
 
@@ -55,8 +56,18 @@ function Leading({ entry }: { entry: MonthEntry }) {
   return <CategoryIcon icon={entry.categoryIcon ?? ""} colour={entry.categoryColour} className="size-10" />;
 }
 
-function RowBody({ entry }: { entry: MonthEntry }) {
+function RowBody({ entry, display }: { entry: MonthEntry; display?: DisplayCurrency }) {
   const detail = [entry.notes, entry.projectName].filter(Boolean).join(" · ");
+  const nativeAmount = entryAmountText(entry);
+  const converted =
+    display?.showingSecondary &&
+    (entry.kind === "expense" || entry.kind === "income") &&
+    entry.baseAmountMinor !== null
+      ? `${entry.kind === "income" ? "+" : ""}${formatMinor(
+          entry.currency === display.currency ? entry.amountMinor : display.convert(entry.baseAmountMinor),
+          display.currency,
+        )}`
+      : null;
   return (
     <>
       <Leading entry={entry} />
@@ -72,13 +83,14 @@ function RowBody({ entry }: { entry: MonthEntry }) {
         <span className="sr-only">{entry.userName}</span>
       </span>
       <span
+        title={converted ? nativeAmount : undefined}
         className={cn(
           "shrink-0 text-right font-numbers font-medium whitespace-nowrap",
           entry.kind === "income" && "text-positive",
           entry.kind !== "income" && entry.kind !== "expense" && "text-muted-foreground",
         )}
       >
-        {entryAmountText(entry)}
+        {converted ?? nativeAmount}
       </span>
     </>
   );
@@ -95,9 +107,11 @@ const ROW =
 export function EntryRow({
   entry,
   onDelete,
+  display,
 }: {
   entry: MonthEntry;
   onDelete: (entry: MonthEntry) => Promise<unknown>;
+  display?: DisplayCurrency;
 }) {
   const gesture = useRef<Gesture | null>(null);
   const swiped = useRef(false);
@@ -188,7 +202,7 @@ export function EntryRow({
           openEdit(entry.id, kind);
         }}
       >
-        <RowBody entry={entry} />
+        <RowBody entry={entry} display={display} />
       </button>
       {entry.receiptId && offset === 0 && (
         <Link

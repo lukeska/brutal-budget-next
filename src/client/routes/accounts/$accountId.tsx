@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Money } from "@/components/ui/money";
+import { DisplayMoney, Money } from "@/components/ui/money";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Page } from "@/components/ui/page";
 import { Separator } from "@/components/ui/separator";
@@ -99,8 +99,8 @@ function AccountScreen() {
 
       <Card className="mb-6 bg-gradient-to-br from-primary/10 via-card to-card">
         <CardContent className="flex flex-col gap-1">
-          <p className="text-sm text-muted-foreground">Balance · {account.currency}</p>
-          <Money
+          <p className="text-sm text-muted-foreground">Balance</p>
+          <DisplayMoney
             minor={account.balanceMinor}
             currency={account.currency}
             className="text-4xl font-semibold tracking-tight md:text-5xl"
@@ -108,7 +108,11 @@ function AccountScreen() {
           {account.changedSinceReconcile && (
             <p className="mt-1 text-sm text-muted-foreground">
               Changed by{" "}
-              <Money minor={account.changedSinceReconcile.deltaMinor} currency={account.currency} signed />{" "}
+              <DisplayMoney
+                minor={account.changedSinceReconcile.deltaMinor}
+                currency={account.currency}
+                signed
+              />{" "}
               since {formatDay(account.changedSinceReconcile.date)}
             </p>
           )}
@@ -183,8 +187,12 @@ function HistoryItem({ row, currency, label }: { row: HistoryRow; currency: Curr
         <span className="truncate">{label}</span>
       </span>
       <span className="flex flex-col items-end">
-        <Money minor={row.deltaMinor} currency={currency} signed className="font-medium" />
-        <Money minor={row.balanceMinor} currency={currency} className="text-xs text-muted-foreground" />
+        <DisplayMoney minor={row.deltaMinor} currency={currency} signed className="font-medium" />
+        <DisplayMoney
+          minor={row.balanceMinor}
+          currency={currency}
+          className="text-xs text-muted-foreground"
+        />
       </span>
     </>
   );

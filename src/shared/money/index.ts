@@ -9,4 +9,4 @@ export {
   isCurrencyCode,
   UnknownCurrencyError,
 } from "./currencies";
-export { formatMinor } from "./format";
+export { formatMinor, formatWholeMinor } from "./format";

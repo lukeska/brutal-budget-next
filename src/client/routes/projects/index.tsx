@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSeparator, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Money } from "@/components/ui/money";
+import { DisplayMoney } from "@/components/ui/money";
 import { Page } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
@@ -113,7 +113,8 @@ function ProjectList({ projects, onEdit }: { projects: Project[]; onEdit: (p: Pr
                   <span className="truncate font-medium">{p.name}</span>
                   {p.archived && <Badge variant="outline">archived</Badge>}
                 </span>
-                <Money
+                <DisplayMoney
+                  whole
                   minor={p.netMinor}
                   currency={p.baseCurrency}
                   signed

@@ -1,4 +1,4 @@
-import { type CurrencyCode, formatMinor } from "@shared/money";
+import { type CurrencyCode, formatWholeMinor } from "@shared/money";
 import type { MonthCategory, MonthEntry, MonthResponse } from "@shared/schemas/month";
 import {
   type Icon,
@@ -31,8 +31,7 @@ import { Button } from "../components/ui/button";
 import { Money } from "../components/ui/money";
 import { Page } from "../components/ui/page";
 import { openCreate } from "../drawer/store";
-import { useMe } from "../features/auth/use-me";
-import { type DisplayCurrency, useDisplayCurrency } from "../features/display-currency";
+import { type DisplayCurrency, useDisplayCurrency, useHeaderCurrency } from "../features/display-currency";
 import { useDeleteEntry } from "../features/entries/api";
 import { currentMonth, shiftMonth, useMonth, useMonthSummaries } from "../features/month/api";
 import { cn } from "../lib/cn";
@@ -162,10 +161,12 @@ function MonthStripe({
   selected,
   onSelect,
   kindFilter,
+  display,
 }: {
   selected: string;
   onSelect: (month: string) => void;
   kindFilter: KindFilter;
+  display: DisplayCurrency;
 }) {
   // The center of the stripe only changes when the selected month falls outside its range.
   const [center, setCenter] = useState(selected);
@@ -262,7 +263,11 @@ function MonthStripe({
                   active ? "text-primary-foreground/75" : "text-muted-foreground",
                 )}
               >
-                {data ? formatMinor(amount, data.baseCurrency as CurrencyCode) : " "}
+                {data
+                  ? display.showingSecondary
+                    ? formatWholeMinor(display.convert(amount), display.currency)
+                    : formatWholeMinor(amount, data.baseCurrency as CurrencyCode)
+                  : " "}
               </span>
             </button>
           );
@@ -299,24 +304,14 @@ export function MonthPage() {
   );
   const [kindFilter, setKindFilter] = useState<KindFilter>("expense");
   const { data, isPending, isError } = useMonth(month);
-  const display = useDisplayCurrency(data);
-  const { data: me } = useMe();
-
-  const stepper = <MonthStripe selected={month} onSelect={setMonth} kindFilter={kindFilter} />;
-
-  const actions = display.canToggle ? (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={display.toggle}
-      aria-pressed={display.currency !== data?.baseCurrency}
-    >
-      Show in {display.currency === data?.baseCurrency ? me?.secondaryCurrency : data?.baseCurrency}
-    </Button>
-  ) : undefined;
+  const monthDisplay = useDisplayCurrency(data);
+  const display = useHeaderCurrency() ?? monthDisplay;
+  const stepper = (
+    <MonthStripe selected={month} onSelect={setMonth} kindFilter={kindFilter} display={display} />
+  );
 
   return (
-    <Page stepper={stepper} actions={actions}>
+    <Page stepper={stepper}>
       {isPending ? (
         <MonthSkeleton />
       ) : isError || !data ? (
@@ -403,6 +398,7 @@ function DonutChart({
   const svgRef = useRef<SVGSVGElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const amountRef = useRef<HTMLDivElement>(null);
+  const displayRef = useRef(display);
   const rafRef = useRef(0);
   const pinnedRef = useRef<number | null>(null);
   const previousCategories = useRef<MonthCategory[] | null>(null);
@@ -410,6 +406,10 @@ function DonutChart({
 
   const N = categories.length;
   const targets = useMemo(() => categories.map((c) => c.totalMinor), [categories]);
+
+  useEffect(() => {
+    displayRef.current = display;
+  }, [display]);
 
   useEffect(() => {
     if (previousCategories.current !== categories) {
@@ -480,9 +480,10 @@ function DonutChart({
     }
 
     // Click background to deselect
-    svg.addEventListener("click", () => {
+    const clearSelection = () => {
       pinnedRef.current = null;
-    });
+    };
+    svg.addEventListener("click", clearSelection);
 
     const s = stateRef.current;
     s.shown = new Array(N).fill(0);
@@ -550,21 +551,16 @@ function DonutChart({
 
       // Center readout
       if (labelRef.current && amountRef.current) {
+        const { convert, currency } = displayRef.current;
         if (active != null && (targets[active] ?? 0) > 0) {
           const cat = categories[active]!;
           labelRef.current.textContent = cat.name;
           labelRef.current.style.color = cat.colour || "";
-          amountRef.current.textContent = formatMinor(
-            Math.round(display.convert(s.shown[active]!)),
-            display.currency,
-          );
+          amountRef.current.textContent = formatWholeMinor(convert(Math.round(s.shown[active]!)), currency);
         } else {
           labelRef.current.textContent = title;
           labelRef.current.style.color = "";
-          amountRef.current.textContent = formatMinor(
-            Math.round(display.convert(tot * intro)),
-            display.currency,
-          );
+          amountRef.current.textContent = formatWholeMinor(convert(Math.round(tot * intro)), currency);
         }
       }
 
@@ -572,8 +568,11 @@ function DonutChart({
     }
 
     rafRef.current = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [categories, N, targets, display, title]);
+    return () => {
+      svg.removeEventListener("click", clearSelection);
+      cancelAnimationFrame(rafRef.current);
+    };
+  }, [categories, N, targets, title]);
 
   if (N === 0 || totalMinor === 0) return null;
 
@@ -614,9 +613,10 @@ function MonthBody({
   onKindChange: (f: KindFilter) => void;
 }) {
   const { totals } = data;
-  const expenseCats = data.categories.filter((c) => c.type === "expense");
-  const incomeCats = data.categories.filter((c) => c.type === "income");
-  const filteredCats = filter === "expense" ? expenseCats : incomeCats;
+  const filteredCats = useMemo(
+    () => data.categories.filter((c) => c.type === filter),
+    [data.categories, filter],
+  );
   const filterTitle = filter === "expense" ? "Expenses" : "Income";
   const filterTotal = filter === "expense" ? totals.expenseMinor : totals.incomeMinor;
 
@@ -662,6 +662,7 @@ function MonthBody({
             Net
           </span>
           <Money
+            whole
             minor={display.convert(totals.netMinor)}
             currency={display.currency}
             signed
@@ -717,6 +718,7 @@ function MonthBody({
               <h3 className="flex items-center justify-between gap-3 border-b bg-muted/50 px-4 py-2.5 text-sm font-semibold">
                 <span>{dayLabel(day.date)}</span>
                 <Money
+                  whole
                   minor={display.convert(day.netMinor)}
                   currency={display.currency}
                   signed
@@ -725,7 +727,7 @@ function MonthBody({
               </h3>
               <ul className="divide-y">
                 {day.entries.map((entry) => (
-                  <EntryRow key={entry.id} entry={entry} onDelete={remove.mutateAsync} />
+                  <EntryRow key={entry.id} entry={entry} onDelete={remove.mutateAsync} display={display} />
                 ))}
               </ul>
             </Card>
@@ -789,6 +791,7 @@ function TotalToggle({
         {label}
       </span>
       <Money
+        whole
         minor={tone === "destructive" ? -minor : minor}
         currency={currency}
         signed
@@ -844,7 +847,7 @@ function Breakdown({
             <h2>{title}</h2>
           </CardTitle>
           <CardDescription>
-            By category · <Money minor={display.convert(totalMinor)} currency={display.currency} />
+            By category · <Money whole minor={display.convert(totalMinor)} currency={display.currency} />
           </CardDescription>
         </CardHeader>
         <ul className="flex flex-col px-2">
@@ -864,6 +867,7 @@ function Breakdown({
                   <ShareBar value={share(cat.totalMinor, totalMinor)} colour={cat.colour} />
                 </span>
                 <Money
+                  whole
                   minor={display.convert(cat.totalMinor)}
                   currency={display.currency}
                   className="w-24 text-right font-medium md:w-28"
@@ -897,7 +901,7 @@ function Breakdown({
                   <div className="flex items-center gap-3 px-2 py-2.5">{line}</div>
                 )}
                 {expandable && expanded && (
-                  <ul className="mx-2 mb-2 ml-8 flex flex-col rounded-xl bg-muted/40 px-2 py-1">
+                  <ul className="mr-2 mb-2 ml-6 flex flex-col rounded-xl bg-muted/40 px-2 py-1">
                     {cat.children.map((sub) => (
                       <SubLine
                         key={sub.id}
@@ -952,7 +956,12 @@ function SubLine({
       <span className="w-10 text-right font-numbers text-xs text-muted-foreground">
         {percent(minor, parentMinor)}
       </span>
-      <Money minor={display.convert(minor)} currency={display.currency} className="w-24 text-right md:w-28" />
+      <Money
+        whole
+        minor={display.convert(minor)}
+        currency={display.currency}
+        className="w-24 text-right md:w-28"
+      />
       <span className="w-4 shrink-0" />
     </li>
   );

@@ -1,4 +1,3 @@
-import type { CurrencyCode } from "@shared/money";
 import type { CategoryNode } from "@shared/schemas/category";
 import {
   type Icon,
@@ -16,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CategoryIcon, ColourDot } from "../../components/CategoryIcon";
-import { Money } from "../../components/ui/money";
+import { DisplayMoney } from "../../components/ui/money";
 import { Page } from "../../components/ui/page";
 import { openEdit } from "../../drawer/store";
 import { useCategories } from "../../features/categories/api";
@@ -126,7 +125,8 @@ function ProjectDetail() {
     >
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
         <Stat label="Expenses" icon={IconArrowDownRight} tile="bg-destructive/10 text-destructive">
-          <Money
+          <DisplayMoney
+            whole
             minor={-data.expenseMinor}
             currency={baseCurrency}
             signed
@@ -134,7 +134,8 @@ function ProjectDetail() {
           />
         </Stat>
         <Stat label="Income" icon={IconArrowUpRight} tile="bg-positive/10 text-positive">
-          <Money
+          <DisplayMoney
+            whole
             minor={data.incomeMinor}
             currency={baseCurrency}
             signed
@@ -147,7 +148,8 @@ function ProjectDetail() {
           tile="bg-primary/10 text-primary"
           className="col-span-2 bg-linear-to-br from-card to-primary/5 md:col-span-1"
         >
-          <Money
+          <DisplayMoney
+            whole
             minor={data.netMinor}
             currency={baseCurrency}
             signed
@@ -189,9 +191,14 @@ function ProjectDetail() {
                           waiting for rate
                         </Badge>
                       )}
-                      <Money
+                      <DisplayMoney
                         minor={e.kind === "expense" ? -e.amountMinor : e.amountMinor}
-                        currency={e.currency as CurrencyCode}
+                        currency={e.currency}
+                        baseMinor={
+                          e.baseAmountMinor === null || e.kind !== "expense"
+                            ? e.baseAmountMinor
+                            : -e.baseAmountMinor
+                        }
                         signed
                         className="font-medium"
                       />

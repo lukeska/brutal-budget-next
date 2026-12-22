@@ -10,6 +10,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Brand } from "./Brand";
+import { CurrencyToggle } from "./HeaderCurrency";
 import { NavLinks, useLogout } from "./nav";
 
 /** Phone navigation (below md): a hamburger that opens a side sheet with the same sections. */
@@ -20,8 +21,11 @@ export function MobileMenu() {
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
-      <div className="flex h-14 items-center justify-between px-4">
+      <div className="flex h-14 items-center gap-2 px-4">
         <Brand />
+        <div className="ml-auto">
+          <CurrencyToggle />
+        </div>
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="Open menu">

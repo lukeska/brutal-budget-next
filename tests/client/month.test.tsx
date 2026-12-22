@@ -1,3 +1,4 @@
+import { CurrencyToggle, HeaderCurrencyProvider } from "@client/components/layout/HeaderCurrency";
 import { Toaster } from "@client/components/ui/toast";
 import { MonthPage } from "@client/routes/index";
 import type { MonthEntry, MonthResponse } from "@shared/schemas/month";
@@ -93,13 +94,23 @@ const MONTH: MonthResponse = {
 
 type Call = { url: string; method: string };
 let calls: Call[];
+let secondaryCurrency: string | null;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-function renderMonth() {
-  const rootRoute = createRootRoute({ component: Outlet });
+function renderMonth(withCurrencyToggle = false) {
+  const rootRoute = createRootRoute({
+    component: withCurrencyToggle
+      ? () => (
+          <HeaderCurrencyProvider>
+            <CurrencyToggle />
+            <Outlet />
+          </HeaderCurrencyProvider>
+        )
+      : Outlet,
+  });
   const routes = [
     createRoute({ getParentRoute: () => rootRoute, path: "/", component: MonthPage }),
     createRoute({ getParentRoute: () => rootRoute, path: "/accounts/$accountId", component: () => null }),
@@ -119,18 +130,21 @@ function renderMonth() {
 
 beforeEach(() => {
   calls = [];
+  secondaryCurrency = null;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
     calls.push({ url, method });
     if (url === "/api/auth/me")
-      return json({ id: ALICE, name: "Alice", email: "a@example.com", secondaryCurrency: null });
+      return json({ id: ALICE, name: "Alice", email: "a@example.com", secondaryCurrency });
     if (url === "/api/settings")
       return json({
-        me: { id: ALICE, name: "Alice", email: "a@example.com", secondaryCurrency: null, theme: "system" },
+        me: { id: ALICE, name: "Alice", email: "a@example.com", secondaryCurrency, theme: "system" },
         partner: { id: BOB, name: "Bob" },
         household: { baseCurrency: "EUR", timezone: "Europe/Rome" },
       });
+    if (url === "/api/rates/latest")
+      return json({ status: "ok", date: "2026-11-06", rates: { DKK: 74_600_000_000 } });
     if (url.startsWith("/api/month-summaries"))
       return json({
         baseCurrency: "EUR",
@@ -144,6 +158,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const deletes = () => calls.filter((c) => c.method === "DELETE");
@@ -158,12 +173,49 @@ function touch(type: "pointerDown" | "pointerMove" | "pointerUp", el: Element, x
 }
 
 describe("month view", () => {
+  it("keeps the donut drawn and updates its readout when switching display currency", async () => {
+    secondaryCurrency = "DKK";
+    vi.stubGlobal("localStorage", window.localStorage);
+    window.localStorage.removeItem("brutal-budget:show-secondary");
+    const frames = new Map<number, FrameRequestCallback>();
+    let frameId = 0;
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      frames.set(++frameId, draw);
+      return frameId;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+    const drawFrame = (now: number) => {
+      const callbacks = [...frames.values()];
+      frames.clear();
+      for (const draw of callbacks) draw(now);
+    };
+    renderMonth(true);
+
+    const chart = await screen.findByRole("img", { name: "Category breakdown" });
+    const segment = 'g[filter] > path[d^="M"]';
+    await waitFor(() => expect(chart.querySelector("g[filter] > path")).toBeInTheDocument());
+    const now = performance.now() + 1_500;
+    drawFrame(now);
+    const slice = chart.querySelector(segment);
+    expect(slice).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Show in DKK" }));
+
+    drawFrame(now + 16);
+    expect(chart.parentElement).toHaveTextContent("DKK");
+    expect(chart.querySelector(segment)).toBe(slice);
+    fireEvent.click(screen.getByRole("button", { name: "Show in EUR" }));
+    drawFrame(now + 32);
+    expect(chart.parentElement).toHaveTextContent("€");
+    expect(chart.querySelector(segment)).toBe(slice);
+  });
+
   it("shows the totals with a signed net", async () => {
     renderMonth();
     const net = await screen.findByTestId("total-net");
-    expect(net).toHaveTextContent("−€28.70");
-    expect(screen.getByTestId("total-income")).toHaveTextContent("€30.00");
-    expect(screen.getByTestId("total-expenses")).toHaveTextContent("€58.70");
+    expect(net).toHaveTextContent("−€29");
+    expect(screen.getByTestId("total-income")).toHaveTextContent("€30");
+    expect(screen.getByTestId("total-expenses")).toHaveTextContent("€59");
+    expect(await groceriesRow()).toHaveTextContent("€40.00");
     expect(screen.getByText("1 entry waiting for a rate")).toBeInTheDocument();
   });
 

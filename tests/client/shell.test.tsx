@@ -1,13 +1,18 @@
 import { AddButton, isNewEntryShortcut } from "@client/components/AddButton";
+import { HeaderCurrencyProvider } from "@client/components/layout/HeaderCurrency";
 import { MobileMenu } from "@client/components/layout/MobileMenu";
 import { TopBar } from "@client/components/layout/TopBar";
 import { OfflineBanner } from "@client/components/OfflineBanner";
+import { DisplayMoney } from "@client/components/ui/money";
 import { DrawerHost, drawerStore, registerDrawer, useDrawer } from "@client/drawer/store";
+import { meQueryKey } from "@client/features/auth/use-me";
+import { settingsQueryKey } from "@client/features/settings/api";
 import { ApiError, api, setUnauthorizedHandler } from "@client/lib/api";
 import { useIsDesktop } from "@client/lib/media";
 import { markOffline, resetOnlineForTests, useOnline } from "@client/lib/online";
 import { safeNext } from "@client/lib/safe-next";
 import { resetThemeForTests, setTheme, useTheme } from "@client/lib/theme";
+import { formatMinor } from "@shared/money";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -62,7 +67,7 @@ function setNavigatorOnline(value: boolean) {
 }
 
 /** Renders a component inside a throwaway memory router so `<Link>` works. */
-function renderInRouter(ui: () => ReactNode, path = "/") {
+function renderInRouter(ui: () => ReactNode, path = "/", client = new QueryClient()) {
   const rootRoute = createRootRoute({
     component: ui,
     errorComponent: ({ error }: ErrorComponentProps) => <p>{String(error)}</p>,
@@ -71,7 +76,6 @@ function renderInRouter(ui: () => ReactNode, path = "/") {
     routeTree: rootRoute,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
-  const client = new QueryClient();
   return render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -103,10 +107,38 @@ afterEach(() => {
 });
 
 describe("responsive navigation", () => {
+  it.each([390, 1280])("switches the display currency from the header on Accounts at %spx", async (width) => {
+    mockViewport({ width });
+    vi.stubGlobal("localStorage", memoryStorage());
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(meQueryKey, { secondaryCurrency: "DKK" });
+    client.setQueryData(settingsQueryKey, { household: { baseCurrency: "EUR" } });
+    client.setQueryData(["rates", "latest"], { date: "2026-11-06", rates: { DKK: 74_600_000_000 } });
+
+    renderInRouter(
+      () => (
+        <HeaderCurrencyProvider>
+          <Layout />
+          <DisplayMoney minor={10000} currency="EUR" />
+        </HeaderCurrencyProvider>
+      ),
+      "/accounts",
+      client,
+    );
+    const control = await screen.findByRole("button", { name: "Show in DKK" });
+    expect(screen.getByRole("banner")).toContainElement(control);
+    await user.click(control);
+    expect(screen.getByText(formatMinor(74600, "DKK"), { normalizer: (text) => text })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show in EUR" }));
+    expect(screen.getByText(formatMinor(10000, "EUR"))).toBeInTheDocument();
+  });
+
   it("shows the hamburger and a floating add button at a phone width", async () => {
     mockViewport({ width: 390 });
     renderInRouter(Layout);
     expect(await screen.findByRole("button", { name: /open menu/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Brutal Budget" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("button", { name: /add entry/i })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: /main/i })).not.toBeInTheDocument();
   });
@@ -128,6 +160,9 @@ describe("responsive navigation", () => {
     const link = await screen.findByRole("link", { name: "Accounts" });
     expect(link).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Month" })).not.toHaveAttribute("aria-current");
+    const logo = screen.getByRole("link", { name: "Brutal Budget" });
+    expect(logo).toHaveAttribute("href", "/");
+    expect(logo).not.toHaveAttribute("aria-current");
   });
 
   it("opens the mobile menu with the same sections and closes it with Escape", async () => {

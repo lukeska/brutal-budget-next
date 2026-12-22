@@ -3,6 +3,7 @@ import {
   type CurrencyCode,
   exponentOf,
   formatMinor,
+  formatWholeMinor,
   isCurrencyCode,
   MAX_ABS_MINOR,
   minorToDecimalString,
@@ -114,5 +115,14 @@ describe("formatMinor", () => {
 
   it("follows the given locale", () => {
     expect(formatMinor(123456, "EUR", "de-DE")).toBe("1.234,56 €");
+  });
+});
+
+describe("formatWholeMinor", () => {
+  it("rounds summary amounts without changing currency placement or grouping", () => {
+    expect(formatWholeMinor(123449, "EUR", "de-DE")).toBe("1.234 €");
+    expect(formatWholeMinor(123450, "EUR", "de-DE")).toBe("1.235 €");
+    expect(formatWholeMinor(-5850, "EUR", "en-US")).toBe("-€59");
+    expect(formatWholeMinor(150000, "JPY", "en-US")).toBe("¥150,000");
   });
 });

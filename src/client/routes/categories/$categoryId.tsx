@@ -1,4 +1,3 @@
-import type { CurrencyCode } from "@shared/money";
 import type { CategorySummary } from "@shared/schemas/category";
 import type { Entry } from "@shared/schemas/entry";
 import { IconArrowLeft, IconClockHour4 } from "@tabler/icons-react";
@@ -10,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CategoryIcon } from "../../components/CategoryIcon";
-import { Money } from "../../components/ui/money";
+import { DisplayMoney } from "../../components/ui/money";
 import { Page } from "../../components/ui/page";
 import { openEdit } from "../../drawer/store";
 import { useCategorySummary } from "../../features/categories/api";
@@ -96,7 +95,8 @@ function CategoryDetail() {
           >
             <h2 className="font-heading text-lg font-semibold">{monthLabel(selected, "long")}</h2>
             {selectedTotal !== undefined && (
-              <Money
+              <DisplayMoney
+                whole
                 minor={selectedTotal}
                 currency={baseCurrency}
                 className="text-2xl font-semibold tracking-tight"
@@ -153,7 +153,8 @@ function MonthBars({
                   }}
                 />
               </span>
-              <Money
+              <DisplayMoney
+                whole
                 minor={m.totalMinor}
                 currency={summary.baseCurrency}
                 className={cn("text-right text-sm", active ? "font-semibold" : "text-muted-foreground")}
@@ -181,7 +182,12 @@ function Breakdown({ summary }: { summary: CategorySummary }) {
         <li key={r.id} className="flex items-center gap-3 py-1 text-sm">
           <CategoryIcon icon={r.icon} colour={category.colour} size="sm" />
           <span className="flex-1 truncate">{r.name}</span>
-          <Money minor={totals.get(r.id) ?? 0} currency={summary.baseCurrency} className="font-medium" />
+          <DisplayMoney
+            whole
+            minor={totals.get(r.id) ?? 0}
+            currency={summary.baseCurrency}
+            className="font-medium"
+          />
         </li>
       ))}
     </ul>
@@ -218,7 +224,12 @@ function EntryList({ entries, summary }: { entries: Entry[]; summary: CategorySu
                 waiting for rate
               </Badge>
             )}
-            <Money minor={e.amountMinor} currency={e.currency as CurrencyCode} className="font-medium" />
+            <DisplayMoney
+              minor={e.amountMinor}
+              currency={e.currency}
+              baseMinor={e.baseAmountMinor}
+              className="font-medium"
+            />
           </button>
         </li>
       ))}

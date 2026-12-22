@@ -16,9 +16,9 @@ type AddButtonProps = {
 export function AddButton({ variant, className }: AddButtonProps) {
   if (variant === "bar") {
     return (
-      <Button size="sm" className={className} onClick={() => openCreate("expense")}>
+      <Button size="sm" className={className} title="Add" onClick={() => openCreate("expense")}>
         <IconPlus />
-        Add
+        <span className="max-lg:sr-only">Add</span>
       </Button>
     );
   }

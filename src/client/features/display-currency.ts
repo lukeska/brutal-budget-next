@@ -1,7 +1,7 @@
 import { convertMinor, type ScaledRates } from "@shared/fx-math";
 import { type CurrencyCode, isCurrencyCode } from "@shared/money";
 import type { LatestRates } from "@shared/schemas/stats";
-import { useCallback, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import { useMe } from "./auth/use-me";
 
 /** What a screen's API response carries for display conversion. */
@@ -12,11 +12,22 @@ export type DisplayCurrency = {
   currency: CurrencyCode;
   /** Whether the partner has a secondary currency with a rate to switch to. */
   canToggle: boolean;
+  nextCurrency: CurrencyCode | null;
+  showingSecondary: boolean;
+  rateDate: string | null;
   toggle: () => void;
   /** An amount in the base currency, converted to `currency` at the latest rate. */
   convert: (minorInBase: number) => number;
+  convertFrom: (minor: number, from: CurrencyCode) => number | null;
 };
 
+export const HeaderCurrencyContext = createContext<DisplayCurrency | null>(null);
+
+export function useHeaderCurrency() {
+  return useContext(HeaderCurrencyContext);
+}
+
+const EMPTY_RATES: ScaledRates = {};
 const STORAGE_KEY = "brutal-budget:show-secondary";
 const listeners = new Set<() => void>();
 /** Used only when storage is unavailable (private mode, blocked site data). */
@@ -59,18 +70,20 @@ export function useDisplayCurrency(source: DisplaySource | undefined): DisplayCu
 
   const base = source && isCurrencyCode(source.baseCurrency) ? source.baseCurrency : null;
   const secondary = me?.secondaryCurrency;
-  const rates = (source?.latestRates.rates ?? {}) as ScaledRates;
-  const target =
-    base &&
-    secondary &&
-    isCurrencyCode(secondary) &&
-    secondary !== base &&
-    hasRate(base, rates) &&
-    hasRate(secondary, rates)
-      ? secondary
-      : null;
+  const rates = (source?.latestRates.rates ?? EMPTY_RATES) as ScaledRates;
+  const alternate = base && secondary && isCurrencyCode(secondary) && secondary !== base ? secondary : null;
+  const target = base && alternate && hasRate(base, rates) && hasRate(alternate, rates) ? alternate : null;
 
   const currency: CurrencyCode = showSecondary && target ? target : (base ?? "EUR");
+  const convertFrom = useCallback(
+    (minor: number, from: CurrencyCode) =>
+      from === currency
+        ? minor
+        : hasRate(from, rates) && hasRate(currency, rates)
+          ? convertMinor({ amountMinor: minor, from, to: currency, rates })
+          : null,
+    [currency, rates],
+  );
   const convert = useCallback(
     (minorInBase: number) =>
       base && currency !== base
@@ -82,5 +95,15 @@ export function useDisplayCurrency(source: DisplaySource | undefined): DisplayCu
     if (target) setShowSecondary(!getSnapshot());
   }, [target]);
 
-  return { currency, canToggle: target !== null, toggle, convert };
+  const showingSecondary = Boolean(target && showSecondary);
+  return {
+    currency,
+    canToggle: target !== null,
+    nextCurrency: showingSecondary ? base : alternate,
+    showingSecondary,
+    rateDate: source?.latestRates.date ?? null,
+    toggle,
+    convert,
+    convertFrom,
+  };
 }
