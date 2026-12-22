@@ -123,9 +123,7 @@ describe("POST /api/setup", () => {
       .prepare("SELECT id, type, parent_id, name, colour FROM categories")
       .all<{ id: string; type: string; parent_id: string | null; name: string; colour: string | null }>();
     const essentials = categories.find((c) => c.name === "Weekly Essentials");
-    const restaurant = categories.find((c) => c.name === "Restaurant");
     expect(essentials).toMatchObject({ type: "expense", parent_id: null, colour: "#e8590c" });
-    expect(restaurant).toMatchObject({ type: "expense", parent_id: null });
     expect(
       categories
         .filter((c) => c.parent_id === essentials?.id)
@@ -141,7 +139,26 @@ describe("POST /api/setup", () => {
       "Personal Care",
       "Snacks & Drinks",
     ]);
-    expect(categories.some((c) => c.parent_id === restaurant?.id)).toBe(false);
+    for (const [name, expectedChildren] of Object.entries({
+      "Eating out": ["Coffee & Cafés", "Restaurants"],
+      "Bills & Utilities": ["Home Utilities", "Insurance", "Phone & Internet"],
+      Software: [],
+      Transport: ["Car", "Public Transport", "Taxi & Rideshare"],
+      Health: ["Medical & Dental", "Pharmacy"],
+      Shopping: ["Clothing & Shoes", "Electronics", "Home & Kitchen"],
+      Leisure: ["Events & Entertainment", "Hobbies & Books", "Sports & Fitness", "Streaming"],
+      Travel: ["Accommodation", "Flights"],
+    })) {
+      const parent = categories.find((c) => c.name === name);
+      expect(parent).toMatchObject({ type: "expense", parent_id: null });
+      expect(
+        categories
+          .filter((c) => c.parent_id === parent?.id)
+          .map((c) => c.name)
+          .sort(),
+      ).toEqual(expectedChildren);
+    }
+    expect(categories.some((c) => c.name === "Restaurant")).toBe(false);
     expect(categories.some((c) => c.name === "Food")).toBe(false);
     expect(categories.some((c) => c.type === "income" && c.name === "Salary")).toBe(true);
 
