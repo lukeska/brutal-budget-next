@@ -161,6 +161,12 @@ export const receipts = sqliteTable("receipts", {
   createdAt: text("created_at").notNull(),
 });
 
+export const vendors = sqliteTable("vendors", {
+  nameKey: text("name_key").primaryKey().notNull(),
+  name: text("name").notNull(),
+  lastUsedAt: text("last_used_at").notNull(),
+});
+
 /**
  * Every money movement. Amounts are positive and their direction comes from `kind`, except
  * adjustments, which carry a signed non-zero amount. A transfer is a single row holding both the
@@ -192,6 +198,7 @@ export const entries = sqliteTable(
     categoryId: text("category_id").references(() => categories.id, { onDelete: "restrict" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "restrict" }),
     notes: text("notes"),
+    vendor: text("vendor"),
     importBatchId: text("import_batch_id").references(() => importBatches.id, { onDelete: "restrict" }),
     receiptId: text("receipt_id").references(() => receipts.id, { onDelete: "restrict" }),
     fingerprint: text("fingerprint"),

@@ -15,6 +15,7 @@ import { receiptsRoutes } from "./routes/receipts";
 import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
 import { statsRoutes } from "./routes/stats";
+import { vendorsRoutes } from "./routes/vendors";
 
 export type { AppEnv } from "./lib/env";
 
@@ -47,6 +48,8 @@ export function createApp() {
   app.use("/entries", requireSession);
   app.use("/entries/*", requireSession);
   app.route("/", entriesRoutes);
+  app.use("/vendors", requireSession);
+  app.route("/", vendorsRoutes);
   app.use("/settings", requireSession);
   app.use("/settings/*", requireSession);
   app.route("/", settingsRoutes);

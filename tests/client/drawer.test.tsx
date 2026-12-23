@@ -123,6 +123,7 @@ function mockApi(overrides: Record<string, Handler> = {}) {
       "GET /api/categories?type=expense": () => json(EXPENSE_TREE),
       "GET /api/categories?type=income": () => json(INCOME_TREE),
       "GET /api/projects": () => json([]),
+      "GET /api/vendors?search=": () => json([]),
       // 160 yen per euro.
       "GET /api/rates?date=2026-11-07": () =>
         json({
@@ -144,7 +145,9 @@ function mockApi(overrides: Record<string, Handler> = {}) {
       typeof input === "string" ? input : input instanceof URL ? input.pathname + input.search : input.url;
     const method = init?.method ?? "GET";
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    const handler = routes.get(`${method} ${url}`);
+    const handler =
+      routes.get(`${method} ${url}`) ??
+      (method === "GET" && url.startsWith("/api/vendors?search=") ? () => json([]) : undefined);
     if (!handler) throw new Error(`Unrouted request: ${method} ${url}`);
     return handler(init);
   });
@@ -235,7 +238,26 @@ describe("entry drawer", () => {
     expect(screen.queryByRole("button", { name: "Groceries" })).toBeNull();
     expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
     expect(screen.getByRole("heading", { name: "New income" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Vendor")).toBeNull();
     expect(screen.getByLabelText("Account")).toHaveValue("a1");
+  });
+
+  it("selects a shared vendor by keyboard without submitting the expense", async () => {
+    const user = userEvent.setup();
+    mockApi({ "GET /api/vendors?search=": () => json(["Market", "Bakery"]) });
+    await openNew();
+    const vendor = screen.getByRole("combobox", { name: "Vendor" });
+    await user.click(vendor);
+    expect(await screen.findByRole("option", { name: "Market" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Vendors" })).toBeNull();
+    await user.click(vendor);
+    expect(await screen.findByRole("option", { name: "Market" })).toBeVisible();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(vendor).toHaveValue("Market");
+    expect(screen.queryByRole("listbox", { name: "Vendors" })).toBeNull();
+    expect(posts()).toHaveLength(0);
   });
 
   it("prefills the account amount for yen on a euro account and saves the amount the partner typed instead", async () => {
@@ -243,6 +265,7 @@ describe("entry drawer", () => {
     mockApi({ "POST /api/entries": () => json(SAVED, 201) });
     const amount = await openNew();
     await user.type(amount, "3000");
+    await user.type(screen.getByLabelText("Vendor"), " Market ");
     await user.selectOptions(screen.getByLabelText("Amount currency"), "JPY");
 
     const booked = await screen.findByLabelText("Amount on Card (EUR)");
@@ -267,6 +290,7 @@ describe("entry drawer", () => {
       categoryId: "c3",
       date: "2026-11-07",
       userId: "u1",
+      vendor: "Market",
     });
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -510,6 +534,7 @@ describe("drawer form mapping", () => {
     userId: "u1",
     projectId: "",
     notes: "  ",
+    vendor: "",
   };
 
   it("builds a same-currency expense without an account amount", () => {
@@ -581,7 +606,7 @@ describe("drawer form mapping", () => {
 
   it("round-trips a saved entry into a patch carrying its version", () => {
     const form = formFromEntry({ ...SAVED, accountId: "eur" });
-    const result = toEntryPatch({ ...form, notes: "bus" }, currencyOf);
+    const result = toEntryPatch({ ...form, notes: "bus", vendor: " Transit Co " }, currencyOf);
     expect(result).toEqual({
       ok: true,
       value: {
@@ -592,6 +617,7 @@ describe("drawer form mapping", () => {
         accountId: "eur",
         amountMinor: 1250,
         notes: "bus",
+        vendor: "Transit Co",
         currency: "EUR",
         categoryId: "c3",
         projectId: null,

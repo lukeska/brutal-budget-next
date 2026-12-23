@@ -22,6 +22,15 @@ export function FormSheet({ open, onClose, title, children, footer, className }:
       <SheetContent
         side="right"
         aria-describedby={undefined}
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+          if (
+            target instanceof HTMLInputElement &&
+            target.matches('[role="combobox"][aria-expanded="true"]')
+          ) {
+            event.preventDefault();
+          }
+        }}
         className={cn("w-full gap-0 bg-background data-[side=right]:w-full sm:max-w-md", className)}
       >
         <SheetHeader className="border-b px-4 py-4 pr-14">

@@ -22,6 +22,7 @@ import { addDays, nextMonthStart, safeToday } from "../fx/today";
 import { HttpError } from "../lib/errors";
 import { nowIso } from "../lib/time";
 import { postingLocked } from "./payroll-posting";
+import { rememberExpenseVendor } from "./vendors";
 
 interface EntryRow {
   id: string;
@@ -41,6 +42,7 @@ interface EntryRow {
   category_id: string | null;
   project_id: string | null;
   notes: string | null;
+  vendor: string | null;
   fingerprint: string | null;
   import_batch_id: string | null;
   receipt_id: string | null;
@@ -78,6 +80,7 @@ function toEntry(r: EntryRow): Entry {
     categoryId: r.category_id,
     projectId: r.project_id,
     notes: r.notes,
+    vendor: r.vendor,
     fingerprint: r.fingerprint,
     importBatchId: r.import_batch_id,
     receiptId: r.receipt_id,
@@ -190,6 +193,7 @@ interface Draft {
   categoryId: string | null;
   projectId: string | null;
   notes: string | null;
+  vendor: string | null;
 }
 
 /** Stored columns that the client controls (everything except valuation and bookkeeping). */
@@ -206,6 +210,7 @@ interface Values {
   categoryId: string | null;
   projectId: string | null;
   notes: string | null;
+  vendor: string | null;
 }
 
 type Target = "accountId" | "toAccountId" | "categoryId" | "projectId";
@@ -241,6 +246,7 @@ function resolve(draft: Draft, refs: Refs, targets: ReadonlySet<Target>): Values
     categoryId: null,
     projectId: null,
     notes: draft.notes,
+    vendor: draft.vendor,
   };
 
   if (draft.amountMinor === undefined) issue("amountMinor", "Amount is required");
@@ -303,7 +309,8 @@ function sameValues(v: Values, r: EntryRow): boolean {
     v.origAmountMinor === r.orig_amount_minor &&
     v.categoryId === r.category_id &&
     v.projectId === r.project_id &&
-    v.notes === r.notes
+    v.notes === r.notes &&
+    v.vendor === r.vendor
   );
 }
 
@@ -334,6 +341,7 @@ function draftFromCreate(input: EntryCreate, sessionUserId: string): Draft {
     accountId: input.accountId,
     amountMinor: input.amountMinor,
     notes: normaliseNotes(input.notes),
+    vendor: input.kind === "expense" ? input.vendor || null : null,
   };
   if (input.kind === "transfer") {
     return {
@@ -435,12 +443,15 @@ export async function createEntry(
     restore ? new Set() : new Set<Target>(["accountId", "toAccountId", "categoryId", "projectId"]),
   );
   const value = await baseValueFor(d1, values, refs);
-  const { meta } = await entryInsert(d1, input.id, values, refs, value, nowIso(), restore).run();
+  const insert = entryInsert(d1, input.id, values, refs, value, nowIso(), restore);
+  const [result] = values.vendor
+    ? await d1.batch([insert, rememberExpenseVendor(d1, input.id, 1, values.vendor)])
+    : [await insert.run()];
 
   const row = await readRow(d1, input.id);
   if (!row) throw ACCOUNT_CURRENCY_CHANGED;
   // A concurrent create with the same id won the race: treat ours as a retry.
-  if (meta.changes === 0) return replay(row);
+  if (!result?.meta.changes) return replay(row);
   return { status: 201, entry: toEntry(row) };
 }
 
@@ -477,11 +488,11 @@ function entryInsert(
       `INSERT INTO entries (id, kind, date, user_id, account_id, account_amount_minor, to_account_id,
          to_amount_minor, orig_currency, orig_amount_minor, base_amount_minor, fx_state, rate_scaled,
          rate_date, category_id, project_id, notes, fingerprint, import_batch_id, version, created_at,
-         updated_at, receipt_id)
+         updated_at, receipt_id, vendor)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
          CASE WHEN NOT EXISTS (SELECT 1 FROM entries WHERE fingerprint = ?21) THEN ?21 END,
          (SELECT id FROM import_batches WHERE id = ?22), 1, ?18, ?18,
-         (SELECT id FROM receipts WHERE id = ?23 AND ?2 = 'expense')
+         (SELECT id FROM receipts WHERE id = ?23 AND ?2 = 'expense'), ?24
        WHERE ${CURRENCIES_UNCHANGED}
        ON CONFLICT (id) DO NOTHING`,
     )
@@ -509,6 +520,7 @@ function entryInsert(
       restore?.fingerprint ?? null,
       restore?.importBatchId ?? null,
       receiptId ?? restore?.receiptId ?? null,
+      values.vendor,
     );
 }
 
@@ -539,7 +551,7 @@ export async function prepareReceiptExpenses(
         amountMinor,
         currency: receipt.currency,
         categoryId,
-        notes: receipt.merchant,
+        vendor: receipt.merchant,
       },
       userId,
     );
@@ -573,6 +585,7 @@ function draftFromPatch(existing: EntryRow, patch: EntryPatch, refs: Refs, issue
     userId: patch.userId ?? existing.user_id,
     accountId,
     notes: patch.notes === undefined ? existing.notes : normaliseNotes(patch.notes),
+    vendor: kind === "expense" ? (patch.vendor === undefined ? existing.vendor : patch.vendor || null) : null,
   };
 
   if (kind === "transfer") {
@@ -665,12 +678,12 @@ export async function updateEntry(
         rateDate: existing.rate_date,
       };
 
-  const { meta } = await d1
+  const update = d1
     .prepare(
       `UPDATE entries SET date = ?1, user_id = ?2, account_id = ?3, account_amount_minor = ?4,
          to_account_id = ?5, to_amount_minor = ?6, orig_currency = ?7, orig_amount_minor = ?8,
          base_amount_minor = ?9, fx_state = ?10, rate_scaled = ?11, rate_date = ?12, category_id = ?13,
-         project_id = ?14, notes = ?15, version = version + 1, updated_at = ?16
+         project_id = ?14, notes = ?15, version = version + 1, updated_at = ?16, vendor = ?21
        WHERE id = ?17 AND version = ?18 AND kind <> 'adjustment' AND ${CURRENCIES_UNCHANGED_FOR_UPDATE}
        AND NOT EXISTS (SELECT 1 FROM payroll_posting_entries g WHERE g.entry_id = entries.id)
        AND NOT EXISTS (SELECT 1 FROM payslips p WHERE p.entry_id = entries.id AND (
@@ -699,12 +712,15 @@ export async function updateEntry(
       patch.version,
       refs.accounts.get(values.accountId)?.currency ?? null,
       values.toAccountId ? (refs.accounts.get(values.toAccountId)?.currency ?? null) : null,
-    )
-    .run();
+      values.vendor,
+    );
+  const [result] = values.vendor
+    ? await d1.batch([update, rememberExpenseVendor(d1, id, patch.version + 1, values.vendor)])
+    : [await update.run()];
 
   const current = await readRow(d1, id);
   if (!current) throw new HttpError(404, "not_found");
-  if (meta.changes === 0) {
+  if (!result?.meta.changes) {
     if (current.version === patch.version) {
       const link = await d1
         .prepare("SELECT user_id FROM payslips WHERE entry_id = ?")

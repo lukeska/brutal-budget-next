@@ -172,6 +172,7 @@ interface HistoryDbRow {
   category_id: string | null;
   project_id: string | null;
   notes: string | null;
+  vendor: string | null;
   version: number;
 }
 
@@ -191,7 +192,7 @@ async function accountHistory(
   const { results } = await d1
     .prepare(
       `WITH moves AS (
-         SELECT e.id, e.kind, e.date, e.created_at, e.user_id, e.category_id, e.project_id, e.notes, e.version,
+         SELECT e.id, e.kind, e.date, e.created_at, e.user_id, e.category_id, e.project_id, e.notes, e.vendor, e.version,
            CASE WHEN e.to_account_id = ?1 THEN e.to_amount_minor
                 WHEN e.kind IN ('income', 'adjustment') THEN e.account_amount_minor
                 ELSE -e.account_amount_minor END AS delta,
@@ -226,6 +227,7 @@ async function accountHistory(
       categoryId: r.category_id,
       projectId: r.project_id,
       notes: r.notes,
+      vendor: r.vendor,
       version: r.version,
     }),
   );

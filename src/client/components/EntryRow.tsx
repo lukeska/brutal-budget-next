@@ -57,7 +57,9 @@ function Leading({ entry }: { entry: MonthEntry }) {
 }
 
 function RowBody({ entry, display }: { entry: MonthEntry; display?: DisplayCurrency }) {
-  const detail = [entry.notes, entry.projectName].filter(Boolean).join(" · ");
+  const detail = [entry.vendor, entry.notes === entry.vendor ? null : entry.notes, entry.projectName]
+    .filter(Boolean)
+    .join(" · ");
   const nativeAmount = entryAmountText(entry);
   const converted =
     display?.showingSecondary &&

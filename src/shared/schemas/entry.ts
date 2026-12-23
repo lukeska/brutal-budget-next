@@ -4,6 +4,7 @@ import { z } from "zod";
 /** Entry payloads shared by the API and the client. Money is integer minor units. */
 
 export const NOTES_MAX = 500;
+export const VENDOR_MAX = 200;
 export const CONFLICT_MESSAGE = "This changed since you opened it — reload";
 
 export const isoDate = z.iso.date("Expected a YYYY-MM-DD date");
@@ -12,6 +13,7 @@ export const currencyCode = z.enum(CURRENCY_CODES as [CurrencyCode, ...CurrencyC
 const refId = z.string().min(1).max(64);
 const amountMinor = z.number().int().positive().max(MAX_ABS_MINOR);
 const notes = z.string().max(NOTES_MAX).nullish();
+const vendor = z.string().trim().max(VENDOR_MAX).nullish();
 
 /**
  * Sent by Undo when it re-creates a deleted entry: references archived since are accepted (as on an
@@ -46,7 +48,7 @@ const categorised = {
   projectId: refId.nullish(),
 };
 
-export const expenseCreateSchema = z.object({ kind: z.literal("expense"), ...categorised });
+export const expenseCreateSchema = z.object({ kind: z.literal("expense"), ...categorised, vendor });
 export const incomeCreateSchema = z.object({ kind: z.literal("income"), ...categorised });
 export const transferCreateSchema = z.object({
   kind: z.literal("transfer"),
@@ -80,6 +82,7 @@ export const entryPatchSchema = z.object({
   categoryId: refId.optional(),
   projectId: refId.nullish(),
   notes,
+  vendor,
 });
 export type EntryPatch = z.infer<typeof entryPatchSchema>;
 
@@ -118,6 +121,7 @@ export const entrySchema = z.object({
   categoryId: z.string().nullable(),
   projectId: z.string().nullable(),
   notes: z.string().nullable(),
+  vendor: z.string().nullish(),
   /** Duplicate-detection key of an imported entry; null for entries made in the app. */
   fingerprint: z.string().nullable(),
   importBatchId: z.string().nullable(),

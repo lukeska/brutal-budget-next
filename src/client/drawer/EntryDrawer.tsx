@@ -31,6 +31,7 @@ import { closeDrawer, type DrawerState, type EntryKind, useDrawer } from "./stor
 import { TypeSwitch } from "./TypeSwitch";
 import { draftKey, useDrawerDraft } from "./useDrawerDraft";
 import { type Prefill, useConvertedPrefill, useDrawerDefaults } from "./useEntryDefaults";
+import { VendorField } from "./VendorField";
 
 const KIND_LABEL: Record<EntryKind, string> = { expense: "expense", income: "income", transfer: "transfer" };
 
@@ -546,6 +547,19 @@ function EntryFormSheet({
                     </option>
                   ))}
                 </NativeSelect>
+              )}
+            </Field>
+          )}
+
+          {form.kind === "expense" && (
+            <Field label="Vendor" error={errors.vendor}>
+              {(id, describedBy) => (
+                <VendorField
+                  id={id}
+                  describedBy={describedBy}
+                  value={form.vendor}
+                  onChange={(vendor) => set({ vendor })}
+                />
               )}
             </Field>
           )}

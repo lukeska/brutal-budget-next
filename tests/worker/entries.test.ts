@@ -9,6 +9,7 @@ import type { AppEnv } from "../../src/worker/lib/env";
 import { HttpError } from "../../src/worker/lib/errors";
 import { newId } from "../../src/worker/lib/ids";
 import { entriesRoutes } from "../../src/worker/routes/entries";
+import { vendorsRoutes } from "../../src/worker/routes/vendors";
 import { accountBalances } from "../../src/worker/services/entries";
 
 const db = env.DB;
@@ -44,6 +45,8 @@ function makeApp() {
   app.use("/entries", requireSession);
   app.use("/entries/*", requireSession);
   app.route("/", entriesRoutes);
+  app.use("/vendors", requireSession);
+  app.route("/", vendorsRoutes);
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.code, ...err.extra }, err.status);
@@ -76,6 +79,7 @@ async function seed() {
     [
       "DELETE FROM reconciliations",
       "DELETE FROM entries",
+      "DELETE FROM vendors",
       "DELETE FROM projects",
       "DELETE FROM categories WHERE parent_id IS NOT NULL",
       "DELETE FROM categories",
@@ -147,11 +151,37 @@ function expense(overrides: Record<string, unknown> = {}) {
   };
 }
 
+it("stores, edits and clears the optional expense vendor independently of notes", async () => {
+  const body = expense({ vendor: "  Corner Market  ", notes: "Weekly groceries" });
+  const entry = await create(body);
+  expect(entry).toMatchObject({ vendor: "Corner Market", notes: "Weekly groceries" });
+  expect((await post("/entries", body)).status).toBe(200);
+  expect((await post("/entries", { ...body, vendor: "Another shop" })).status).toBe(409);
+  const renamed = await patch(`/entries/${entry.id}`, { version: 1, vendor: " New Market " });
+  expect(renamed.status).toBe(200);
+  expect(await renamed.json()).toMatchObject({ vendor: "New Market", notes: "Weekly groceries" });
+  const cleared = await patch(`/entries/${entry.id}`, { version: 2, vendor: "  " });
+  expect(cleared.status).toBe(200);
+  expect(await cleared.json()).toMatchObject({ vendor: null, notes: "Weekly groceries" });
+});
+
 async function create(body: Record<string, unknown>, opts?: As): Promise<Entry> {
   const res = await post("/entries", body, opts);
   expect(res.status, await res.clone().text()).toBe(201);
   return res.json();
 }
+
+it("shares reusable vendors between partners and folds Danish case variants", async () => {
+  const entry = await create(expense({ vendor: "Øster Marked" }));
+  await create(expense({ vendor: "øster marked" }), { as: BOB_TOKEN });
+  const stale = await patch(`/entries/${entry.id}`, { version: 2, vendor: "Unsaved Vendor" });
+  expect(stale.status).toBe(409);
+  expect(
+    await (await get(`/vendors?search=${encodeURIComponent("øSTER")}`, { as: BOB_TOKEN })).json(),
+  ).toEqual(["Øster Marked"]);
+  expect(await (await get("/vendors?search=Unsaved")).json()).toEqual([]);
+  expect((await get("/vendors", { as: "signed-out" })).status).toBe(401);
+});
 
 async function row(id: string) {
   return db.prepare("SELECT * FROM entries WHERE id = ?").bind(id).first<Record<string, unknown>>();

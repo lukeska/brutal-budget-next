@@ -94,6 +94,7 @@ export function useDrawerDefaults(): DrawerDefaults {
       userId: meId,
       projectId: "",
       notes: "",
+      vendor: "",
     };
   };
 

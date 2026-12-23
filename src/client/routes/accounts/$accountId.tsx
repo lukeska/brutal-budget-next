@@ -170,6 +170,7 @@ function labelFor(row: HistoryRow, nameOf: (id: string | null) => string): strin
     const other = nameOf(row.counterpartAccountId);
     return row.deltaMinor < 0 ? `Transfer to ${other}` : `Transfer from ${other}`;
   }
+  if (row.vendor) return row.notes && row.notes !== row.vendor ? `${row.vendor} · ${row.notes}` : row.vendor;
   return row.notes ?? (row.kind === "income" ? "Income" : "Expense");
 }
 

@@ -1,5 +1,5 @@
 import { type CurrencyCode, minorToDecimalString, parseAmount } from "@shared/money";
-import { type Entry, type EntryCreate, type EntryPatch, NOTES_MAX } from "@shared/schemas/entry";
+import { type Entry, type EntryCreate, type EntryPatch, NOTES_MAX, VENDOR_MAX } from "@shared/schemas/entry";
 import type { EntryKind } from "./store";
 
 /** Everything the drawer form holds, as typed strings. Saved as-is in the session draft. */
@@ -26,6 +26,7 @@ export interface EntryForm {
   userId: string;
   projectId: string;
   notes: string;
+  vendor: string;
 }
 
 /** Field errors keyed like the API's validation issue paths. */
@@ -83,6 +84,9 @@ function parse(form: EntryForm, currencyOf: AccountCurrencies): FormResult<Parse
   if (!form.accountId || !accountCurrency) errors.accountId = "Choose an account";
   if (!DATE_PATTERN.test(form.date)) errors.date = "Choose a date";
   if (form.notes.length > NOTES_MAX) errors.notes = `Keep notes under ${NOTES_MAX} characters`;
+  if (form.kind === "expense" && form.vendor.trim().length > VENDOR_MAX) {
+    errors.vendor = `Keep the vendor under ${VENDOR_MAX} characters`;
+  }
 
   const amountCurrency = form.kind === "transfer" ? (accountCurrency ?? form.currency) : form.currency;
   const amount = amountError(form.amount, amountCurrency, "Enter an amount");
@@ -157,6 +161,7 @@ export function toEntryCreate(form: EntryForm, currencyOf: AccountCurrencies): F
       ...(accountAmountMinor === undefined ? {} : { accountAmountMinor }),
       categoryId: form.categoryId,
       projectId: form.projectId || null,
+      ...(form.kind === "expense" && form.vendor.trim() ? { vendor: form.vendor.trim() } : {}),
     },
   };
 }
@@ -193,6 +198,7 @@ export function toEntryPatch(form: EntryForm, currencyOf: AccountCurrencies): Fo
       ...(accountAmountMinor === undefined ? {} : { accountAmountMinor }),
       categoryId: form.categoryId,
       projectId: form.projectId || null,
+      ...(form.kind === "expense" ? { vendor: form.vendor.trim() || null } : {}),
     },
   };
 }
@@ -226,6 +232,7 @@ export function formFromEntry(entry: Entry): EntryForm {
     userId: entry.userId,
     projectId: entry.projectId ?? "",
     notes: entry.notes ?? "",
+    vendor: entry.vendor ?? "",
   };
 }
 

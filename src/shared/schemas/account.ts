@@ -88,6 +88,7 @@ export interface HistoryRow {
   categoryId: string | null;
   projectId: string | null;
   notes: string | null;
+  vendor?: string | null;
   version: number;
 }
 

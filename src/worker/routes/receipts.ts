@@ -23,6 +23,7 @@ import {
   extractGroqReceipt,
   extractReceipt,
 } from "../services/receipt-scan";
+import { rememberReceiptVendor } from "../services/vendors";
 
 const BASE64_MAX = Math.ceil(RECEIPT_MAX_BYTES / 3) * 4;
 const uploadSchema = z.object({
@@ -177,6 +178,7 @@ export const receiptsRoutes = new Hono<AppEnv>()
             JSON.stringify(categories),
           ),
           ...expenses,
+          rememberReceiptVendor(DB, body.merchant, now),
         ]);
       } catch (error) {
         const winner = await findReceipt(DB, body.fileDigest);

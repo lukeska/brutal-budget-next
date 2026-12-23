@@ -29,6 +29,20 @@
       "when": 1798018908014,
       "tag": "0003_payroll_postings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798042679604,
+      "tag": "0004_expense_vendor",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798043056116,
+      "tag": "0005_shared_vendors",
+      "breakpoints": true
     }
   ]
 }

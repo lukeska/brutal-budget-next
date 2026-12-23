@@ -29,7 +29,10 @@ export function useDrawerDraft(key: string | null): DrawerDraft {
           if (!raw) return null;
           const parsed: unknown = JSON.parse(raw);
           return parsed && typeof parsed === "object" && "kind" in parsed && "id" in parsed
-            ? (parsed as EntryForm)
+            ? {
+                ...(parsed as EntryForm),
+                vendor: "vendor" in parsed && typeof parsed.vendor === "string" ? parsed.vendor : "",
+              }
             : null;
         } catch {
           return null;

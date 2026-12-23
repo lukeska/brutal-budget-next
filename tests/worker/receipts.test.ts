@@ -140,6 +140,11 @@ it("debits the account once across concurrent saves, retries and a repeated uplo
       .bind(saved?.id)
       .first("count"),
   ).toBe(2);
+  const posted = await DB.prepare("SELECT vendor FROM entries WHERE receipt_id = ? ORDER BY id")
+    .bind(saved?.id)
+    .all<{ vendor: string }>();
+  expect(posted.results).toEqual([{ vendor: input.merchant }, { vendor: input.merchant }]);
+  expect(await DB.prepare("SELECT name FROM vendors").first("name")).toBe(input.merchant);
 });
 
 it("keeps the ledger untouched after scanning and rejects invalid reviews atomically", async () => {

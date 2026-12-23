@@ -10,6 +10,7 @@ export const entryKeys = {
   all: ["entries"] as const,
   detail: (id: string) => ["entries", "detail", id] as const,
   defaults: () => ["entries", "defaults"] as const,
+  vendors: (search: string) => ["entries", "vendors", search] as const,
 };
 
 /** Month and statistics views cache under these roots; any entry change refreshes them. */
@@ -37,6 +38,14 @@ export function useEntryDefaults() {
   return useQuery({
     queryKey: entryKeys.defaults(),
     queryFn: () => api.get<EntryDefaults>("/api/entries/defaults"),
+  });
+}
+
+export function useVendorSuggestions(search: string, enabled: boolean) {
+  return useQuery({
+    queryKey: entryKeys.vendors(search),
+    queryFn: () => api.get<string[]>(`/api/vendors?search=${encodeURIComponent(search)}`),
+    enabled,
   });
 }
 
@@ -94,6 +103,7 @@ export function restorePayload(entry: Entry): EntryCreate {
     accountAmountMinor: entry.currency === entry.accountCurrency ? undefined : entry.accountAmountMinor,
     categoryId: entry.categoryId ?? "",
     projectId: entry.projectId,
+    ...(entry.kind === "expense" && entry.vendor ? { vendor: entry.vendor } : {}),
   };
 }
 
