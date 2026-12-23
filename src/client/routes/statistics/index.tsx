@@ -36,10 +36,11 @@ import { useMe } from "../../features/auth/use-me";
 import { type DisplayCurrency, useDisplayCurrency, useHeaderCurrency } from "../../features/display-currency";
 import { PayrollSummary } from "../../features/payslips/PayrollSummary";
 import { useStats } from "../../features/stats/api";
+import { StatisticsTrends } from "../../features/stats/StatisticsTrends";
 
 export const Route = createFileRoute("/statistics/")({
-  validateSearch: (search: Record<string, unknown>): { view?: "payroll"; year?: number } => ({
-    view: search.view === "payroll" ? "payroll" : undefined,
+  validateSearch: (search: Record<string, unknown>): { view?: "payroll" | "trends"; year?: number } => ({
+    view: search.view === "payroll" || search.view === "trends" ? search.view : undefined,
     year:
       typeof search.year === "number" &&
       Number.isInteger(search.year) &&
@@ -83,6 +84,7 @@ function StatisticsPage() {
   const navigate = Route.useNavigate();
   const year = search.year ?? new Date().getFullYear();
   const payroll = search.view === "payroll";
+  const trends = search.view === "trends";
   const ownerId = useMe().data?.id;
   const setYear = (next: number) => void navigate({ search: { ...search, year: next }, replace: true });
 
@@ -112,24 +114,36 @@ function StatisticsPage() {
     </div>
   );
   return (
-    <Page title="Statistics" stepper={stepper}>
-      <nav aria-label="Statistics view" className="mb-4 flex gap-2">
+    <Page title="Statistics" stepper={trends ? undefined : stepper}>
+      <nav aria-label="Statistics view" className="mb-4 flex flex-wrap gap-2">
         <Link
           to="/statistics"
-          search={{ year: search.year }}
-          className={buttonVariants({ variant: payroll ? "outline" : "secondary" })}
+          search={{ year: trends ? undefined : search.year }}
+          aria-current={!search.view ? "page" : undefined}
+          className={buttonVariants({ variant: search.view ? "outline" : "secondary" })}
         >
           Budget
         </Link>
         <Link
           to="/statistics"
-          search={{ view: "payroll", year: search.year }}
+          search={{ view: "payroll", year: trends ? undefined : search.year }}
+          aria-current={payroll ? "page" : undefined}
           className={buttonVariants({ variant: payroll ? "secondary" : "outline" })}
         >
           Payroll
         </Link>
+        <Link
+          to="/statistics"
+          search={{ view: "trends", year: trends ? search.year : undefined }}
+          aria-current={trends ? "page" : undefined}
+          className={buttonVariants({ variant: trends ? "secondary" : "outline" })}
+        >
+          Trends
+        </Link>
       </nav>
-      {payroll ? (
+      {trends ? (
+        <StatisticsTrends endYear={search.year} onEndYearChange={setYear} />
+      ) : payroll ? (
         ownerId && <PayrollSummary key={ownerId} ownerId={ownerId} year={year} />
       ) : (
         <BudgetStatistics year={year} />
