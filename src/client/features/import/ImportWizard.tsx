@@ -63,6 +63,7 @@ interface PreviewData {
   buildErrors: RowError[];
   /** Row numbers already stored. */
   existing: Set<number>;
+  payrollMatches: Set<number>;
 }
 
 const PREVIEW_LIMIT = 100;
@@ -253,7 +254,8 @@ export function ImportWizard() {
     try {
       const results = await checkRows(rows, (done, total) => setStage({ kind: "checking", done, total }));
       const existing = new Set(results.filter((r) => r.exists).map((r) => r.rowNumber));
-      setPreview({ rows, buildErrors: errors, existing });
+      const payrollMatches = new Set(results.filter((r) => r.possiblePayrollMatch).map((r) => r.rowNumber));
+      setPreview({ rows, buildErrors: errors, existing, payrollMatches });
       setStage({ kind: "preview" });
     } catch (err) {
       setStage({ kind: "mapping" });
@@ -427,7 +429,16 @@ export function ImportWizard() {
           skipInvalid={skipInvalid}
           onSkipInvalid={setSkipInvalid}
           committing={stage.kind === "committing" ? stage : null}
-          onConfirm={() => runCommit(preview.rows, preview.existing)}
+          onConfirm={(includePayroll) =>
+            runCommit(
+              includePayroll
+                ? preview.rows.map((row) =>
+                    preview.payrollMatches.has(row.rowNumber) ? { ...row, allowPayrollMatch: true } : row,
+                  )
+                : preview.rows,
+              includePayroll ? preview.existing : new Set([...preview.existing, ...preview.payrollMatches]),
+            )
+          }
         />
       )}
 
@@ -482,10 +493,14 @@ function Preview(props: {
   skipInvalid: boolean;
   onSkipInvalid: (value: boolean) => void;
   committing: { label: string; done: number; total: number } | null;
-  onConfirm: () => void;
+  onConfirm: (includePayroll: boolean) => void;
 }) {
   const { preview, errorCount, committing } = props;
-  const { rows, existing } = preview;
+  const [includePayroll, setIncludePayroll] = useState(false);
+  const { rows } = preview;
+  const existing = includePayroll
+    ? preview.existing
+    : new Set([...preview.existing, ...preview.payrollMatches]);
   const fresh = rows.length - rows.filter((r) => existing.has(r.rowNumber)).length;
   const names = useMemo(() => newNames(rows, props.tree, props.projects), [rows, props.tree, props.projects]);
   const newKeys = new Set([...names.categories, ...names.subcategories, ...names.projects].map(matchKey));
@@ -496,7 +511,7 @@ function Preview(props: {
       <dl className="grid grid-cols-3 gap-3" aria-label="Import summary">
         {[
           ["New", fresh],
-          ["Already imported", rows.length - fresh],
+          ["Already imported", preview.existing.size],
           ["Errors", errorCount],
         ].map(([label, n]) => (
           <div
@@ -519,6 +534,23 @@ function Preview(props: {
           </div>
         ))}
       </dl>
+      {preview.payrollMatches.size > 0 && (
+        <div className="space-y-2 rounded-xl border p-3 text-sm">
+          <p>
+            {plural(preview.payrollMatches.size, "row matches", "rows match")} an existing payroll deposit by
+            date, account, and amount. These rows are skipped by default.
+          </p>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={includePayroll}
+              disabled={!!committing}
+              onChange={(event) => setIncludePayroll(event.target.checked)}
+            />
+            Import these rows as separate deposits
+          </label>
+        </div>
+      )}
 
       {(names.categories.length > 0 || names.subcategories.length > 0 || names.projects.length > 0) && (
         <div className="flex flex-col gap-1 rounded-xl border border-dashed px-4 py-3 text-sm">
@@ -610,7 +642,7 @@ function Preview(props: {
         <ProgressBar label={committing.label} done={committing.done} total={committing.total} />
       ) : (
         <div>
-          <Button onClick={props.onConfirm} disabled={blocked || rows.length === 0}>
+          <Button onClick={() => props.onConfirm(includePayroll)} disabled={blocked || rows.length === 0}>
             Import {plural(fresh, "entry", "entries")}
           </Button>
         </div>
@@ -627,6 +659,7 @@ function ImportHistory() {
     entryCount: number;
     editedCount: number;
     reconciledCount: number;
+    payrollCount?: number;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -676,17 +709,24 @@ function ImportHistory() {
               This deletes {plural(confirming?.entryCount ?? 0, "entry", "entries")} from this import.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {confirming && (confirming.editedCount > 0 || confirming.reconciledCount > 0 || error) && (
-            <div className="flex flex-col gap-1 text-sm text-destructive">
-              {confirming.editedCount > 0 && (
-                <p>{plural(confirming.editedCount, "entry", "entries")} edited since import</p>
-              )}
-              {confirming.reconciledCount > 0 && (
-                <p>{plural(confirming.reconciledCount, "entry", "entries")} on or before a reconciliation</p>
-              )}
-              {error && <p>{error}</p>}
-            </div>
-          )}
+          {confirming &&
+            (confirming.editedCount > 0 ||
+              confirming.reconciledCount > 0 ||
+              !!confirming.payrollCount ||
+              error) && (
+              <div className="flex flex-col gap-1 text-sm text-destructive">
+                {confirming.editedCount > 0 && (
+                  <p>{plural(confirming.editedCount, "entry", "entries")} edited since import</p>
+                )}
+                {confirming.reconciledCount > 0 && (
+                  <p>
+                    {plural(confirming.reconciledCount, "entry", "entries")} on or before a reconciliation
+                  </p>
+                )}
+                {!!confirming.payrollCount && <p>Undo the payroll postings linked to this batch first.</p>}
+                {error && <p>{error}</p>}
+              </div>
+            )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <Button
@@ -699,7 +739,7 @@ function ImportHistory() {
                   onError: (err) => setError(errorMessage(err)),
                 });
               }}
-              disabled={undo.isPending}
+              disabled={undo.isPending || !!confirming?.payrollCount}
             >
               Undo import
             </Button>

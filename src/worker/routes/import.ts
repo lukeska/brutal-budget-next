@@ -62,6 +62,21 @@ async function existingFingerprints(d1: D1Database, fingerprints: string[]): Pro
   return new Set(results.map((r) => r.fingerprint));
 }
 
+async function possiblePayrollMatches(d1: D1Database, rows: CsvRow[]) {
+  const candidates = rows.filter((row) => row.type === "income" && row.currency === "DKK");
+  if (!candidates.length) return new Set<number>();
+  const { results } = await d1
+    .prepare(`SELECT DISTINCT json_extract(r.value, '$.rowNumber') AS rowNumber
+    FROM json_each(?1) r JOIN entries e ON e.to_account_id = json_extract(r.value, '$.accountId')
+      AND e.to_amount_minor = json_extract(r.value, '$.amountMinor')
+      AND e.user_id = json_extract(r.value, '$.userId')
+      AND e.date BETWEEN date(json_extract(r.value, '$.date'), '-7 days') AND date(json_extract(r.value, '$.date'), '+7 days')
+    JOIN payroll_postings p ON p.bank_entry_id = e.id`)
+    .bind(JSON.stringify(candidates))
+    .all<{ rowNumber: number }>();
+  return new Set(results.map((row) => row.rowNumber));
+}
+
 /** New categories and projects take the palette's middle shades in turn. */
 const NEW_COLOURS = COLOUR_PALETTE.map((h) => h.shades[1]);
 
@@ -313,6 +328,21 @@ function insertStatements(d1: D1Database, batchId: string, now: string, values: 
 }
 
 async function commitRows(d1: D1Database, batchId: string, rows: CsvRow[]): Promise<ImportRowsResponse> {
+  const possible = await possiblePayrollMatches(d1, rows);
+  const pending = rows.filter((row) => possible.has(row.rowNumber) && !row.allowPayrollMatch);
+  const matchingFingerprints = await Promise.all(pending.map(fingerprint));
+  const stored = pending.length ? await existingFingerprints(d1, matchingFingerprints) : new Set<string>();
+  const matching = pending.flatMap((row, index) =>
+    stored.has(matchingFingerprints[index] ?? "")
+      ? []
+      : [
+          {
+            rowNumber: row.rowNumber,
+            message: "Possible duplicate of a posted payroll deposit. Review it before importing.",
+          },
+        ],
+  );
+  rows = rows.filter((row) => !possible.has(row.rowNumber) || row.allowPayrollMatch);
   const accountIds = [...new Set(rows.map((r) => r.accountId))];
   const userIds = [...new Set(rows.map((r) => r.userId))];
   const [batch, household, accounts, users, categoryRows, projectRows] = await d1.batch<
@@ -321,7 +351,9 @@ async function commitRows(d1: D1Database, batchId: string, rows: CsvRow[]): Prom
     d1.prepare("SELECT id FROM import_batches WHERE id = ?1").bind(batchId),
     d1.prepare(HOUSEHOLD_SQL),
     d1
-      .prepare("SELECT id, currency, archived_at FROM accounts WHERE id IN (SELECT value FROM json_each(?1))")
+      .prepare(
+        "SELECT id, currency, archived_at FROM accounts WHERE kind <> 'clearing' AND id IN (SELECT value FROM json_each(?1))",
+      )
       .bind(JSON.stringify(accountIds)),
     d1
       .prepare("SELECT id FROM users WHERE id IN (SELECT value FROM json_each(?1))")
@@ -330,6 +362,7 @@ async function commitRows(d1: D1Database, batchId: string, rows: CsvRow[]): Prom
     d1.prepare(SELECT_PROJECTS),
   ]);
   if (!batch?.results[0]) throw new HttpError(404, "not_found");
+  if (!rows.length) return { inserted: 0, skipped: pending.length - matching.length, failed: matching };
   const h = parseHousehold(household?.results[0] as HouseholdRow | undefined);
   const baseCurrency = h.baseCurrency;
   const today = safeToday(h.timezone);
@@ -369,7 +402,7 @@ async function commitRows(d1: D1Database, batchId: string, rows: CsvRow[]): Prom
     Promise.all(rows.map(fingerprint)),
   ]);
 
-  const failed: ImportRowFailure[] = [];
+  const failed: ImportRowFailure[] = matching;
   const values: EntryValues[] = [];
   rows.forEach((row, i) => {
     const accountCurrency = activeAccounts.get(row.accountId) as CurrencyCode;
@@ -413,7 +446,7 @@ async function commitRows(d1: D1Database, batchId: string, rows: CsvRow[]): Prom
     const results = await d1.batch(statements);
     for (const r of results) inserted += r.meta.changes;
   }
-  return { inserted, skipped: values.length - inserted, failed };
+  return { inserted, skipped: values.length - inserted + pending.length - matching.length, failed };
 }
 
 interface BatchRow {
@@ -451,11 +484,19 @@ export const importRoutes = new Hono<AppEnv>()
   .post("/import/check", validate("json", importCheckRequestSchema), async (c) => {
     const { rows } = c.req.valid("json");
     const fingerprints = await Promise.all(rows.map(fingerprint));
-    const existing = await existingFingerprints(c.env.DB, fingerprints);
+    const [existing, possible] = await Promise.all([
+      existingFingerprints(c.env.DB, fingerprints),
+      possiblePayrollMatches(c.env.DB, rows),
+    ]);
     const body: ImportCheckResponse = {
       results: rows.map((row, i) => {
         const fp = fingerprints[i] as string;
-        return { rowNumber: row.rowNumber, fingerprint: fp, exists: existing.has(fp) };
+        return {
+          rowNumber: row.rowNumber,
+          fingerprint: fp,
+          exists: existing.has(fp),
+          ...(!existing.has(fp) && possible.has(row.rowNumber) ? { possiblePayrollMatch: true } : {}),
+        };
       }),
     };
     return c.json(body);
@@ -486,12 +527,13 @@ export const importRoutes = new Hono<AppEnv>()
     const row = await c.env.DB.prepare(
       `SELECT COUNT(*) AS entryCount,
          COALESCE(SUM(e.version > 1), 0) AS editedCount,
-         COALESCE(SUM(e.date <= (SELECT MAX(r.date) FROM reconciliations r WHERE r.account_id = e.account_id)), 0)
-           AS reconciledCount
-       FROM entries e WHERE e.import_batch_id = ?1`,
+         COALESCE(SUM(e.date <= (SELECT MAX(r.date) FROM reconciliations r WHERE r.account_id = COALESCE(g.bank_account_id, e.account_id))), 0)
+           AS reconciledCount, COUNT(g.id) AS payrollCount
+       FROM entries e LEFT JOIN payroll_postings g ON g.bank_entry_id = e.id WHERE e.import_batch_id = ?1`,
     )
       .bind(id)
       .first<ImportUndoPreview>();
+    if (row && !row.payrollCount) delete row.payrollCount;
     return c.json(row ?? { entryCount: 0, editedCount: 0, reconciledCount: 0 });
   })
   .delete("/import/batches/:id", async (c) => {
@@ -502,9 +544,22 @@ export const importRoutes = new Hono<AppEnv>()
     }
     const id = c.req.param("id");
     await readBatch(c.env.DB, id);
-    await c.env.DB.batch([
-      c.env.DB.prepare("DELETE FROM entries WHERE import_batch_id = ?1").bind(id),
-      c.env.DB.prepare("DELETE FROM import_batches WHERE id = ?1").bind(id),
-    ]);
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare("DELETE FROM entries WHERE import_batch_id = ?1").bind(id),
+        c.env.DB.prepare("DELETE FROM import_batches WHERE id = ?1").bind(id),
+      ]);
+    } catch (error) {
+      const posted =
+        await c.env.DB.prepare(`SELECT p.id FROM payroll_postings p JOIN entries e ON e.id = p.bank_entry_id
+        WHERE e.import_batch_id = ?1 LIMIT 1`)
+          .bind(id)
+          .first();
+      if (posted)
+        throw new HttpError(409, "payroll_posted", {
+          message: "Undo the payroll postings linked to this batch first.",
+        });
+      throw error;
+    }
     return c.body(null, 204);
   });

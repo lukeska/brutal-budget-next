@@ -1,10 +1,18 @@
-import type { DepositCandidate, PayrollCode, Payslip, PayslipSave } from "@shared/schemas/payslip";
+import type {
+  DepositCandidate,
+  PayrollCode,
+  Payslip,
+  PayslipSave,
+  payrollUpgradeSchema,
+} from "@shared/schemas/payslip";
 import { v7 } from "uuid";
+import type { z } from "zod";
 import { sha256Hex } from "../lib/crypto";
-import { HttpError } from "../lib/errors";
+import { HttpError, invalid } from "../lib/errors";
 import { preparePayslipIncome } from "./entries";
+import { postingConflict, postingLocked, preparePayrollPosting } from "./payroll-posting";
 
-const eligible = `e.kind = 'income' AND a.currency = 'DKK' AND a.archived_at IS NULL
+const eligible = `e.kind = 'income' AND a.kind = 'bank' AND a.currency = 'DKK' AND a.archived_at IS NULL
   AND COALESCE(e.orig_currency, 'DKK') = 'DKK'
   AND COALESCE(e.orig_amount_minor, e.account_amount_minor) = e.account_amount_minor
   AND NOT EXISTS (SELECT 1 FROM payslips p WHERE p.entry_id = e.id)`;
@@ -29,6 +37,7 @@ export async function findDeposits(db: D1Database, user: string, payDate: string
 interface SlipRow {
   id: string;
   entry_id: string | null;
+  posting_id: string | null;
   period_start: string;
   period_end: string;
   pay_date: string;
@@ -45,8 +54,9 @@ async function loadSlips(
 ) {
   const { results } = await db
     .prepare(`SELECT p.id, p.entry_id, p.period_start, p.period_end,
-      p.pay_date, p.net_minor, l.code, l.amount_minor
+      p.pay_date, p.net_minor, l.code, l.amount_minor, g.id AS posting_id
     FROM payslips p LEFT JOIN payslip_lines l ON l.payslip_id = p.id
+    LEFT JOIN payroll_postings g ON g.payslip_id = p.id
     WHERE p.user_id = ?1 AND ${filter}
     ORDER BY p.pay_date DESC, p.id, l.position`)
     .bind(user, ...args)
@@ -58,6 +68,7 @@ async function loadSlips(
       slip = {
         id: row.id,
         entryId: row.entry_id,
+        ...(row.posting_id ? { postingId: row.posting_id } : {}),
         periodStart: row.period_start,
         periodEnd: row.period_end,
         payDate: row.pay_date,
@@ -136,7 +147,22 @@ export async function savePayslip(db: D1Database, user: string, input: PayslipSa
   const entryId = "entryId" in deposit ? deposit.entryId : v7();
   const version = "entryId" in deposit ? deposit.version : 1;
   try {
-    if ("accountId" in deposit) {
+    const posting =
+      input.posting &&
+      (await preparePayrollPosting(db, {
+        userId: user,
+        slipId: id,
+        date: input.payDate,
+        net: input.netMinor,
+        lines: input.lines,
+        accounts: input.posting,
+        bankEntryId: entryId,
+        bankVersion: version,
+        newBankAccountId: "accountId" in deposit ? deposit.accountId : undefined,
+      }));
+    if (posting) statements.push(...posting.beforeSlip);
+    else if ("accountId" in deposit) {
+      if (!deposit.categoryId) throw invalid("categoryId", "Choose an income category.");
       statements.push(
         await preparePayslipIncome(db, user, {
           id: entryId,
@@ -166,16 +192,75 @@ export async function savePayslip(db: D1Database, user: string, input: PayslipSa
     FROM json_each(?2)`)
         .bind(id, JSON.stringify(input.lines)),
     );
+    if (posting) statements.push(...posting.afterSlip);
     await db.batch(statements);
   } catch (error) {
     const saved = await sameFile(db, user, input.fingerprint);
     if (saved) return { slip: await getPayslip(db, user, saved.id), replay: true };
     await checkPeriod(db, periodArgs, identity);
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw staleDeposit();
+      throw input.posting ? postingConflict() : staleDeposit();
     throw error;
   }
   return { slip: await getPayslip(db, user, id), replay: false };
+}
+
+export async function postSavedPayslip(
+  db: D1Database,
+  user: string,
+  id: string,
+  input: z.infer<typeof payrollUpgradeSchema>,
+) {
+  const slip = await getPayslip(db, user, id);
+  if (slip.postingId) return slip;
+  const { entryId, version, accountId } = await upgradeDeposit(db, slip, input.deposit);
+  try {
+    const posting = await preparePayrollPosting(db, {
+      userId: user,
+      slipId: id,
+      date: slip.payDate,
+      net: slip.netMinor,
+      lines: slip.lines,
+      accounts: input.posting,
+      bankEntryId: entryId,
+      bankVersion: version,
+      newBankAccountId: accountId,
+    });
+    const attach = db
+      .prepare(`UPDATE payslips SET entry_id = ?1 WHERE id = ?2 AND user_id = ?3 AND entry_id IS NULL
+      AND EXISTS (SELECT 1 FROM entries e JOIN accounts a ON a.id = e.account_id WHERE e.id = ?1
+        AND e.version = ?4 AND e.user_id = ?3 AND e.account_amount_minor = payslips.net_minor AND ${eligible})`)
+      .bind(entryId, id, user, version);
+    await db.batch([...posting.beforeSlip, ...(slip.entryId ? [] : [attach]), ...posting.afterSlip]);
+  } catch (error) {
+    const updated = await getPayslip(db, user, id);
+    if (updated.postingId) return updated;
+    if (error instanceof Error && /FOREIGN KEY constraint failed/.test(error.message))
+      throw postingConflict();
+    throw error;
+  }
+  return getPayslip(db, user, id);
+}
+
+async function upgradeDeposit(
+  db: D1Database,
+  slip: Payslip,
+  deposit: z.infer<typeof payrollUpgradeSchema>["deposit"],
+): Promise<{ entryId: string; version: number; accountId?: string }> {
+  if (slip.entryId) {
+    if (deposit) {
+      if (!("entryId" in deposit) || deposit.entryId !== slip.entryId) throw postingConflict();
+      return deposit;
+    }
+    const entry = await db
+      .prepare("SELECT version FROM entries WHERE id = ?")
+      .bind(slip.entryId)
+      .first<{ version: number }>();
+    if (!entry) throw postingConflict();
+    return { entryId: slip.entryId, version: entry.version };
+  }
+  if (!deposit) throw invalid("deposit", "Choose a bank deposit before posting payroll.");
+  return "entryId" in deposit ? deposit : { entryId: v7(), version: 1, accountId: deposit.accountId };
 }
 
 export async function changeDeposit(
@@ -184,9 +269,16 @@ export async function changeDeposit(
   id: string,
   link: { entryId: string; version: number } | null,
 ) {
+  if ((await getPayslip(db, user, id)).postingId) throw postingLocked();
   if (!link) {
-    await db.prepare("UPDATE payslips SET entry_id = NULL WHERE id = ? AND user_id = ?").bind(id, user).run();
-    return getPayslip(db, user, id);
+    await db
+      .prepare(`UPDATE payslips SET entry_id = NULL WHERE id = ? AND user_id = ?
+      AND NOT EXISTS (SELECT 1 FROM payroll_postings WHERE payslip_id = payslips.id)`)
+      .bind(id, user)
+      .run();
+    const slip = await getPayslip(db, user, id);
+    if (slip.postingId) throw postingLocked();
+    return slip;
   }
   const { meta } = await db
     .prepare(`UPDATE payslips SET entry_id = ?3

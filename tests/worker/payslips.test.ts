@@ -41,9 +41,18 @@ const call = (method: string, path: string, body?: unknown, user = "alice") =>
 beforeEach(async () => {
   const now = new Date().toISOString();
   await env.DB.batch([
-    ...["payslips", "entries", "sessions", "accounts", "categories", "users", "household"].map((table) =>
-      env.DB.prepare(`DELETE FROM ${table}`),
-    ),
+    ...[
+      "payroll_postings",
+      "payslips",
+      "entries",
+      "import_batches",
+      "sessions",
+      "accounts",
+      "categories WHERE parent_id IS NOT NULL",
+      "categories",
+      "users",
+      "household",
+    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
     env.DB.prepare(
       "INSERT INTO household (id, base_currency, timezone, argon_params, created_at) VALUES (1, 'DKK', 'Europe/Copenhagen', '{}', ?)",
     ).bind(now),
@@ -67,6 +76,119 @@ beforeEach(async () => {
     env.DB.prepare(`INSERT INTO categories (id, type, name, icon, colour, created_at, updated_at)
       VALUES ('salary', 'income', 'Salary', 'IconCash', '#2f9e44', ?1, ?1)`).bind(now),
   ]);
+});
+
+const posting = { pension: { name: "Pension" }, atp: { name: "ATP" } };
+
+it("posts gross pay, taxes and pension atomically, and retries return the same posting", async () => {
+  const request = { ...input, posting, deposit: { accountId: "dkk" } };
+  const replies = await Promise.all([call("POST", "/payslips", request), call("POST", "/payslips", request)]);
+  const bodies = await Promise.all(replies.map((reply) => reply.json<Payslip>()));
+  expect(replies.map((reply) => reply.status).sort(), JSON.stringify(bodies)).toEqual([200, 201]);
+  const slip = bodies[0]!;
+  expect(slip.postingId).toBeTruthy();
+  expect(bodies[1]).toEqual(slip);
+  const accounts = await (await call("GET", "/accounts")).json();
+  expect(accounts).toHaveLength(3);
+  expect(accounts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "dkk", balanceMinor: 3_109_400 }),
+      expect.objectContaining({ name: "Pension", kind: "pension", balanceMinor: 700_000 }),
+      expect.objectContaining({ name: "ATP", kind: "pension", balanceMinor: 9_900 }),
+    ]),
+  );
+  const month = await (await call("GET", "/month/2026-01")).json();
+  expect(month).toMatchObject({ totals: { incomeMinor: 5_200_000, expenseMinor: 1_380_700 } });
+  expect(await (await call("GET", "/stats/2026")).json()).toMatchObject({
+    byCategory: expect.arrayContaining([
+      expect.objectContaining({ name: "Taxes", type: "expense", totalMinor: 1_345_700 }),
+    ]),
+  });
+  const taxes = await env.DB.prepare(`SELECT c.name, e.account_amount_minor AS amount FROM entries e
+    JOIN categories c ON c.id = e.category_id JOIN categories p ON p.id = c.parent_id WHERE p.name = 'Taxes'
+    ORDER BY c.name`).all();
+  expect(taxes.results).toEqual([
+    { name: "A-skat", amount: 986_500 },
+    { name: "AM-bidrag", amount: 359_200 },
+  ]);
+  expect(
+    await env.DB.prepare(`SELECT SUM(CASE WHEN e.to_account_id = a.id THEN e.to_amount_minor
+    WHEN e.kind = 'income' THEN e.account_amount_minor ELSE -e.account_amount_minor END) AS balance
+    FROM accounts a JOIN entries e ON e.account_id = a.id OR e.to_account_id = a.id WHERE a.kind = 'clearing'`).first(),
+  ).toEqual({ balance: 0 });
+  expect((await call("DELETE", `/entries/${slip.entryId}?version=2`)).status).toBe(409);
+  expect((await call("DELETE", `/payslips/${slip.id}`)).status).toBe(409);
+  expect((await call("DELETE", `/payslips/${slip.id}/posting/${slip.postingId}`)).status).toBe(200);
+  expect(await (await call("GET", `/entries/${slip.entryId}`)).json()).toMatchObject({
+    kind: "income",
+    accountId: "dkk",
+    amountMinor: input.netMinor,
+    version: 3,
+  });
+  expect(await env.DB.prepare("SELECT count(*) AS count FROM entries").first()).toEqual({ count: 1 });
+});
+
+it("upgrades a saved slip linked to a CSV deposit without changing its bank movement or provenance", async () => {
+  const id = v7();
+  const batch = await (
+    await call("POST", "/import/batches", { fileName: "bank.csv", fileSha256: "b".repeat(64), rowCount: 1 })
+  ).json<{ id: string }>();
+  const bankDate = "2025-12-31";
+  await env.DB.prepare(`INSERT INTO entries (id,kind,date,user_id,account_id,account_amount_minor,base_amount_minor,fx_state,
+      category_id,notes,fingerprint,import_batch_id,created_at,updated_at)
+    VALUES (?1,'income',?2,'alice','dkk',?3,?3,'fixed','salary','CSV import','test-csv-fingerprint',?4,?2,?2)`)
+    .bind(id, bankDate, input.netMinor, batch.id)
+    .run();
+  const legacy = await call("POST", "/payslips", { ...input, deposit: { entryId: id, version: 1 } });
+  const slip = await legacy.json<Payslip>();
+  expect(legacy.status).toBe(201);
+  const upgraded = await call("POST", `/payslips/${slip.id}/posting`, { posting });
+  const posted = await upgraded.json<Payslip>();
+  expect(upgraded.status, JSON.stringify(posted)).toBe(200);
+  expect(posted.entryId).toBe(id);
+  const bank = await (await call("GET", `/entries/${id}`)).json();
+  expect(bank).toMatchObject({
+    kind: "transfer",
+    toAccountId: "dkk",
+    toAmountMinor: input.netMinor,
+    date: bankDate,
+    fingerprint: "test-csv-fingerprint",
+    importBatchId: batch.id,
+    notes: "CSV import",
+  });
+  expect(await (await call("GET", `/import/batches/${batch.id}/undo-preview`)).json()).toMatchObject({
+    payrollCount: 1,
+  });
+  expect((await call("DELETE", `/import/batches/${batch.id}?confirm=1`)).status).toBe(409);
+  const csvRow = {
+    rowNumber: 1,
+    occurrence: 1,
+    date: bankDate,
+    type: "income",
+    amountMinor: input.netMinor,
+    currency: "DKK",
+    accountId: "dkk",
+    categoryPath: { parent: "Salary" },
+    userId: "alice",
+  };
+  expect(await (await call("POST", "/import/check", { rows: [csvRow] })).json()).toMatchObject({
+    results: [{ exists: false, possiblePayrollMatch: true }],
+  });
+  expect(
+    await (await call("POST", `/import/batches/${batch.id}/rows`, { rows: [csvRow] })).json(),
+  ).toMatchObject({ inserted: 0, failed: [{ rowNumber: 1 }] });
+  expect((await call("DELETE", `/payslips/${slip.id}/posting/${posted.postingId}`)).status).toBe(200);
+  expect((await call("DELETE", `/import/batches/${batch.id}?confirm=1`)).status).toBe(204);
+  expect(await (await call("GET", `/payslips/${slip.id}`)).json()).toMatchObject({ entryId: null });
+});
+
+it("rolls back generated accounts, categories and entries when the bank account is ineligible", async () => {
+  expect(
+    (await call("POST", "/payslips", { ...input, posting, deposit: { accountId: "missing" } })).status,
+  ).toBe(409);
+  expect(await env.DB.prepare("SELECT count(*) AS count FROM accounts").first()).toEqual({ count: 1 });
+  expect(await env.DB.prepare("SELECT count(*) AS count FROM categories").first()).toEqual({ count: 1 });
+  expect(await env.DB.prepare("SELECT count(*) AS count FROM entries").first()).toEqual({ count: 0 });
 });
 
 it("books one net deposit on concurrent retries and reports only to the owner in the payment year", async () => {

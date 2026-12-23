@@ -96,6 +96,7 @@ export const loginAttempts = sqliteTable("login_attempts", {
 });
 
 export const accounts = sqliteTable("accounts", {
+  kind: text("kind").notNull().default("bank"),
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   currency: text("currency").notNull(),
@@ -263,6 +264,40 @@ export const payslipLines = sqliteTable(
     amountMinor: integer("amount_minor").notNull(),
   },
   (t) => [primaryKey({ columns: [t.payslipId, t.position] })],
+);
+
+export const payrollPostings = sqliteTable("payroll_postings", {
+  id: text("id").primaryKey().notNull(),
+  payslipId: text("payslip_id")
+    .notNull()
+    .unique()
+    .references(() => payslips.id, { onDelete: "restrict" }),
+  bankEntryId: text("bank_entry_id")
+    .notNull()
+    .references(() => entries.id, { onDelete: "restrict" }),
+  bankAccountId: text("bank_account_id")
+    .notNull()
+    .references(() => accounts.id, { onDelete: "restrict" }),
+  originalCategoryId: text("original_category_id")
+    .notNull()
+    .references(() => categories.id, { onDelete: "restrict" }),
+  originalCurrency: text("original_currency"),
+  originalMinor: integer("original_minor"),
+});
+
+export const payrollPostingEntries = sqliteTable(
+  "payroll_posting_entries",
+  {
+    entryId: text("entry_id")
+      .primaryKey()
+      .notNull()
+      .references(() => entries.id, { onDelete: "restrict" }),
+    postingId: text("posting_id")
+      .notNull()
+      .references(() => payrollPostings.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+  },
+  (t) => [index("payroll_posting_entries_posting").on(t.postingId)],
 );
 
 export const reconciliations = sqliteTable(

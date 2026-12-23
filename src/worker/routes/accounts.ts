@@ -22,6 +22,7 @@ import { accountBalances, balanceAsOf, changesSinceReconcile } from "../services
 import { bookReconciliation, deleteReconciliation, listReconciliations } from "../services/reconcile";
 
 interface AccountRow {
+  kind: "bank" | "pension";
   id: string;
   name: string;
   currency: CurrencyCode;
@@ -31,15 +32,15 @@ interface AccountRow {
   has_entries: number;
 }
 
-const SELECT_ACCOUNT = `SELECT a.id, a.name, a.currency, a.opening_minor, a.archived_at, a.version,
+const SELECT_ACCOUNT = `SELECT a.id, a.name, a.kind, a.currency, a.opening_minor, a.archived_at, a.version,
     EXISTS (SELECT 1 FROM entries e WHERE e.account_id = a.id OR e.to_account_id = a.id) AS has_entries
   FROM accounts a`;
 
 async function readAccounts(d1: D1Database, id?: string): Promise<Account[]> {
   const ids = id ? [id] : undefined;
   const stmt = id
-    ? d1.prepare(`${SELECT_ACCOUNT} WHERE a.id = ?1`).bind(id)
-    : d1.prepare(`${SELECT_ACCOUNT} ORDER BY a.name COLLATE NOCASE, a.id`);
+    ? d1.prepare(`${SELECT_ACCOUNT} WHERE a.id = ?1 AND a.kind <> 'clearing'`).bind(id)
+    : d1.prepare(`${SELECT_ACCOUNT} WHERE a.kind <> 'clearing' ORDER BY a.name COLLATE NOCASE, a.id`);
   const [{ results }, balances, changes] = await Promise.all([
     stmt.all<AccountRow>(),
     accountBalances(d1, ids),
@@ -47,6 +48,7 @@ async function readAccounts(d1: D1Database, id?: string): Promise<Account[]> {
   ]);
   return results.map((r) => ({
     id: r.id,
+    ...(r.kind === "pension" ? { kind: "pension" as const } : {}),
     name: r.name,
     currency: r.currency,
     openingMinor: r.opening_minor,
@@ -109,7 +111,7 @@ async function updateAccount(d1: D1Database, id: string, patch: AccountPatch): P
          version = version + 1, updated_at = ?7
        WHERE id = ?1 AND version = ?2
          AND (?8 = 0 OR NOT EXISTS (SELECT 1 FROM entries WHERE account_id = ?1 OR to_account_id = ?1))
-         AND (?9 = 0 OR EXISTS (SELECT 1 FROM accounts o WHERE o.archived_at IS NULL AND o.id <> ?1))`,
+         AND (?9 = 0 OR EXISTS (SELECT 1 FROM accounts o WHERE o.archived_at IS NULL AND o.id <> ?1 AND o.kind <> 'clearing'))`,
     )
     .bind(
       id,
@@ -142,7 +144,10 @@ async function deleteAccount(d1: D1Database, id: string, version: number): Promi
   try {
     ({
       meta: { changes },
-    } = await d1.prepare("DELETE FROM accounts WHERE id = ?1 AND version = ?2").bind(id, version).run());
+    } = await d1
+      .prepare("DELETE FROM accounts WHERE id = ?1 AND version = ?2 AND kind <> 'clearing'")
+      .bind(id, version)
+      .run());
   } catch (err) {
     if (err instanceof Error && /FOREIGN KEY/i.test(err.message)) {
       throw new HttpError(409, "in_use", { message: "Entries use this account; archive it instead" });
@@ -249,15 +254,18 @@ export const accountsRoutes = new Hono<AppEnv>()
     return c.json(await accountHistory(c.env.DB, account, limit, before));
   })
   .get("/accounts/:id/balance", validate("query", balanceQuerySchema), async (c) => {
+    await requireAccount(c.env.DB, c.req.param("id"));
     const { date } = c.req.valid("query");
     const balanceMinor = await balanceAsOf(c.env.DB, c.req.param("id"), date);
     if (balanceMinor === null) throw new HttpError(404, "not_found");
     return c.json({ date, balanceMinor });
   })
   .get("/accounts/:id/reconciliations", async (c) => {
+    await requireAccount(c.env.DB, c.req.param("id"));
     return c.json(await listReconciliations(c.env.DB, c.req.param("id")));
   })
   .post("/accounts/:id/reconciliations", validate("json", reconcileCreateSchema), async (c) => {
+    await requireAccount(c.env.DB, c.req.param("id"));
     const { status, reconciliation } = await bookReconciliation(
       c.env.DB,
       c.var.user.id,

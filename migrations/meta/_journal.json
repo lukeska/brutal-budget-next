@@ -22,6 +22,13 @@
       "when": 1798015973308,
       "tag": "0002_payslips",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798018908014,
+      "tag": "0003_payroll_postings",
+      "breakpoints": true
     }
   ]
 }

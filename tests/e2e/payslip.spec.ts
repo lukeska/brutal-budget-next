@@ -72,18 +72,19 @@ test("imports Danløn locally and records payroll with one net deposit", async (
     if (request.postData()) requests.push(request.postData() ?? "");
   });
   await page.goto("/import?mode=payslip");
-  await page
-    .getByLabel("Payslip PDF")
-    .setInputFiles({
-      name: "Local synthetic.pdf",
-      mimeType: "application/pdf",
-      buffer: fixture(day, period),
-    });
+  await page.getByLabel("Payslip PDF").setInputFiles({
+    name: "Local synthetic.pdf",
+    mimeType: "application/pdf",
+    buffer: fixture(day, period),
+  });
   await expect(page.getByLabel("Printed net pay (DKK)")).toHaveValue("31.094,00");
   await page.getByRole("button", { name: "Find salary deposit" }).click();
   await page.getByLabel("Receiving account").selectOption(accountId);
+  await expect(page.getByRole("heading", { name: "Ledger preview" })).toBeVisible();
+  await expect(page.getByLabel("Pension account", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create deposit and save" }).click();
   await expect(page.getByRole("heading", { name: "Saved payslip" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Posted to ledger", { exact: true })).toBeVisible();
   expect(requests.join(" ")).not.toMatch(/Local synthetic|%PDF|Danløn/);
   await page.getByRole("link", { name: "Payroll statistics" }).click();
   await expect(page.getByRole("heading", { name: "Payroll totals in DKK" })).toBeVisible();
@@ -98,10 +99,19 @@ test("imports Danløn locally and records payroll with one net deposit", async (
   expect(saved).toHaveLength(1);
   const { id, entryId } = saved[0]!;
   const deposit = await (await page.request.get(`/api/entries/${entryId}`)).json();
-  expect(deposit).toMatchObject({ kind: "income", amountMinor: 3109400, currency: "DKK", accountId });
+  expect(deposit).toMatchObject({
+    kind: "transfer",
+    toAmountMinor: 3109400,
+    currency: "DKK",
+    toAccountId: accountId,
+  });
+  await page.goto(`/import?mode=payslip&payslip=${id}`);
+  await page.getByRole("button", { name: "Undo payroll posting" }).click();
+  await page.getByRole("button", { name: "Confirm undo" }).click();
+  await expect(page.getByRole("button", { name: "Post to ledger" })).toBeVisible();
   expect((await page.request.delete(`/api/payslips/${id}`, { headers, data: {} })).status()).toBe(204);
   expect(
-    (await page.request.delete(`/api/entries/${entryId}?version=1`, { headers, data: {} })).status(),
+    (await page.request.delete(`/api/entries/${entryId}?version=3`, { headers, data: {} })).status(),
   ).toBe(204);
 });
 

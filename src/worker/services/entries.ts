@@ -21,6 +21,7 @@ import {
 import { addDays, nextMonthStart, safeToday } from "../fx/today";
 import { HttpError } from "../lib/errors";
 import { nowIso } from "../lib/time";
+import { postingLocked } from "./payroll-posting";
 
 interface EntryRow {
   id: string;
@@ -137,7 +138,9 @@ async function loadRefs(
   const [household, accounts, category, project, user] = await d1.batch<Record<string, unknown>>([
     d1.prepare(HOUSEHOLD_SQL),
     d1
-      .prepare("SELECT id, currency, archived_at FROM accounts WHERE id IN (SELECT value FROM json_each(?1))")
+      .prepare(
+        "SELECT id, currency, archived_at FROM accounts WHERE kind <> 'clearing' AND id IN (SELECT value FROM json_each(?1))",
+      )
       .bind(JSON.stringify(want.accountIds)),
     d1
       .prepare("SELECT id, type, archived_at FROM categories WHERE id IN (SELECT value FROM json_each(?1))")
@@ -623,6 +626,8 @@ export async function updateEntry(
   const existing = await readRow(d1, id);
   if (!existing) throw new HttpError(404, "not_found");
   if (existing.kind === "adjustment") throw ADJUSTMENT_LOCKED;
+  if (await d1.prepare("SELECT entry_id FROM payroll_posting_entries WHERE entry_id = ?").bind(id).first())
+    throw postingLocked();
   if (patch.kind !== undefined && patch.kind !== existing.kind) {
     throw invalid([{ path: ["kind"], message: "An entry's type can't be changed" }]);
   }
@@ -667,6 +672,7 @@ export async function updateEntry(
          base_amount_minor = ?9, fx_state = ?10, rate_scaled = ?11, rate_date = ?12, category_id = ?13,
          project_id = ?14, notes = ?15, version = version + 1, updated_at = ?16
        WHERE id = ?17 AND version = ?18 AND kind <> 'adjustment' AND ${CURRENCIES_UNCHANGED_FOR_UPDATE}
+       AND NOT EXISTS (SELECT 1 FROM payroll_posting_entries g WHERE g.entry_id = entries.id)
        AND NOT EXISTS (SELECT 1 FROM payslips p WHERE p.entry_id = entries.id AND (
          p.user_id <> ?2 OR p.net_minor <> ?4 OR ?19 <> 'DKK'
          OR COALESCE(?7, 'DKK') <> 'DKK' OR COALESCE(?8, ?4) <> p.net_minor
@@ -720,13 +726,16 @@ export async function updateEntry(
 /** Deletes when `version` still matches. Already gone is success; a stale version is a 409. */
 export async function deleteEntry(d1: D1Database, id: string, version: number): Promise<void> {
   const { meta } = await d1
-    .prepare("DELETE FROM entries WHERE id = ?1 AND version = ?2 AND kind <> 'adjustment'")
+    .prepare(`DELETE FROM entries WHERE id = ?1 AND version = ?2 AND kind <> 'adjustment'
+      AND NOT EXISTS (SELECT 1 FROM payroll_posting_entries g WHERE g.entry_id = entries.id)`)
     .bind(id, version)
     .run();
   if (meta.changes > 0) return;
   const current = await readRow(d1, id);
   if (!current) return;
   if (current.kind === "adjustment") throw ADJUSTMENT_LOCKED;
+  if (await d1.prepare("SELECT entry_id FROM payroll_posting_entries WHERE entry_id = ?").bind(id).first())
+    throw postingLocked();
   throw conflict(current);
 }
 

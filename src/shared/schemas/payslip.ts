@@ -30,7 +30,20 @@ export const payrollNet = (lines: PayrollLine[]) => lines.reduce((net, line) => 
 
 const ref = z.string().min(1).max(64);
 export const depositLink = z.strictObject({ entryId: ref, version: z.number().int().positive() });
-const depositCreate = z.strictObject({ accountId: ref, categoryId: ref });
+const depositCreate = z.strictObject({ accountId: ref, categoryId: ref.optional() });
+const pensionDestination = z.union([
+  z.strictObject({ accountId: ref }),
+  z.strictObject({ name: z.string().trim().min(1).max(80) }),
+]);
+export const payrollAccountsSchema = z.strictObject({
+  pension: pensionDestination.optional(),
+  atp: pensionDestination.optional(),
+});
+export type PayrollAccounts = z.infer<typeof payrollAccountsSchema>;
+export const payrollUpgradeSchema = z.strictObject({
+  posting: payrollAccountsSchema,
+  deposit: z.union([depositLink, z.strictObject({ accountId: ref })]).optional(),
+});
 export const depositSearch = z.strictObject({ payDate: isoDate, netMinor: amount.positive() });
 
 export const payslipSaveSchema = z
@@ -43,6 +56,7 @@ export const payslipSaveSchema = z
     lines: z.array(payrollLineSchema).min(1).max(50),
     reviewedIds: z.array(z.uuid()).max(50).default([]),
     deposit: z.union([depositLink, depositCreate]),
+    posting: payrollAccountsSchema.optional(),
   })
   .superRefine((slip, ctx) => {
     if (slip.periodStart > slip.periodEnd) {
@@ -65,6 +79,7 @@ export interface Payslip {
   payDate: string;
   netMinor: number;
   entryId: string | null;
+  postingId?: string;
   lines: PayrollLine[];
 }
 

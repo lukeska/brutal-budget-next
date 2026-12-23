@@ -1,9 +1,17 @@
-import { depositLink, depositSearch, payslipSaveSchema } from "@shared/schemas/payslip";
+import { depositLink, depositSearch, payrollUpgradeSchema, payslipSaveSchema } from "@shared/schemas/payslip";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../lib/env";
 import { validate } from "../lib/validate";
-import { changeDeposit, findDeposits, getPayslip, listPayslips, savePayslip } from "../services/payslips";
+import { postingLocked, undoPayrollPosting } from "../services/payroll-posting";
+import {
+  changeDeposit,
+  findDeposits,
+  getPayslip,
+  listPayslips,
+  postSavedPayslip,
+  savePayslip,
+} from "../services/payslips";
 
 const id = z.object({ id: z.uuid() });
 
@@ -22,6 +30,18 @@ export const payslipRoutes = new Hono<AppEnv>()
   .get("/payslips/:id", validate("param", id), async (c) =>
     c.json(await getPayslip(c.env.DB, c.var.user.id, c.req.valid("param").id)),
   )
+  .post("/payslips/:id/posting", validate("param", id), validate("json", payrollUpgradeSchema), async (c) =>
+    c.json(await postSavedPayslip(c.env.DB, c.var.user.id, c.req.valid("param").id, c.req.valid("json"))),
+  )
+  .delete(
+    "/payslips/:id/posting/:postingId",
+    validate("param", id.extend({ postingId: z.uuid() })),
+    async (c) => {
+      const { id, postingId } = c.req.valid("param");
+      await undoPayrollPosting(c.env.DB, c.var.user.id, id, postingId);
+      return c.json(await getPayslip(c.env.DB, c.var.user.id, id));
+    },
+  )
   .patch("/payslips/:id/deposit", validate("param", id), validate("json", depositLink), async (c) =>
     c.json(await changeDeposit(c.env.DB, c.var.user.id, c.req.valid("param").id, c.req.valid("json"))),
   )
@@ -29,8 +49,17 @@ export const payslipRoutes = new Hono<AppEnv>()
     c.json(await changeDeposit(c.env.DB, c.var.user.id, c.req.valid("param").id, null)),
   )
   .delete("/payslips/:id", validate("param", id), async (c) => {
-    await c.env.DB.prepare("DELETE FROM payslips WHERE id = ? AND user_id = ?")
+    const { meta } = await c.env.DB.prepare(`DELETE FROM payslips WHERE id = ? AND user_id = ?
+      AND NOT EXISTS (SELECT 1 FROM payroll_postings WHERE payslip_id = payslips.id)`)
       .bind(c.req.valid("param").id, c.var.user.id)
       .run();
+    if (
+      !meta.changes &&
+      (await c.env.DB.prepare(`SELECT g.id FROM payroll_postings g JOIN payslips p ON p.id = g.payslip_id
+      WHERE p.id = ? AND p.user_id = ?`)
+        .bind(c.req.valid("param").id, c.var.user.id)
+        .first())
+    )
+      throw postingLocked();
     return c.body(null, 204);
   });

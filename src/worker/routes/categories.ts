@@ -288,13 +288,17 @@ async function mergeCategory(
              AND (SELECT parent_id FROM categories WHERE id = ?1) IS NULL`,
         )
         .bind(targetId, sourceId, version, now),
+      d1
+        .prepare(`UPDATE payroll_postings SET original_category_id = ?1
+        WHERE original_category_id = ?2 AND ${guard}`)
+        .bind(targetId, sourceId, version),
       d1.prepare("DELETE FROM categories WHERE id = ?2 AND version = ?3").bind(targetId, sourceId, version),
     ]);
   } catch (err) {
     if (isForeignKeyError(err)) throw new HttpError(409, "conflict", { message: CONFLICT_MESSAGE });
     throw err;
   }
-  const [moved, movedChildren, deleted] = results.map((r) => r.meta.changes);
+  const [moved, movedChildren, , deleted] = results.map((r) => r.meta.changes);
   if (!deleted) {
     const current = await readCategory(d1, sourceId);
     if (current) throw conflict(current);

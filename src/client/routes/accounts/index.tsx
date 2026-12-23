@@ -67,7 +67,20 @@ function AccountsScreen() {
           action={<Button onClick={() => setAdding(true)}>Add account</Button>}
         />
       )}
-      {active.length > 0 && <AccountGroup title="Active" accounts={active} canArchive={active.length > 1} />}
+      {active.some((a) => !a.kind) && (
+        <AccountGroup
+          title="Active"
+          accounts={active.filter((a) => !a.kind)}
+          canArchive={active.length > 1}
+        />
+      )}
+      {active.some((a) => a.kind === "pension") && (
+        <AccountGroup
+          title="Pension"
+          accounts={active.filter((a) => a.kind === "pension")}
+          canArchive={active.length > 1}
+        />
+      )}
       {archived.length > 0 && <AccountGroup title="Archived" accounts={archived} canArchive={false} />}
       <AddAccountSheet open={adding} onClose={() => setAdding(false)} />
     </Page>

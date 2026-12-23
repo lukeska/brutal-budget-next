@@ -57,6 +57,7 @@ export interface ChangedSinceReconcile {
 }
 
 export interface Account {
+  kind?: "pension";
   id: string;
   name: string;
   currency: CurrencyCode;

@@ -16,9 +16,9 @@ import { Money } from "../../components/ui/money";
 import { NativeSelect } from "../../components/ui/native-select";
 import { ApiError, api, errorMessage } from "../../lib/api";
 import { useAccounts } from "../accounts/api";
-import { activeCategories, useCategories } from "../categories/api";
 import { invalidateEntryViews } from "../entries/api";
 import { findDeposits, payslipsKey } from "../payslips/api";
+import { PostingPreview, usePostingPreview } from "../payslips/PostingPreview";
 import {
   danishAmount,
   danishMinor,
@@ -108,18 +108,14 @@ function Review({
   const [candidates, setCandidates] = useState<DepositCandidate[]>();
   const [entryId, setEntryId] = useState<string>();
   const [accountId, setAccountId] = useState("");
-  const [categoryId, setCategoryId] = useState("");
   const [duplicate, setDuplicate] = useState<Duplicate>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const client = useQueryClient();
   const accounts = useAccounts();
-  const categories = useCategories("income");
-  const income = activeCategories(categories.data ?? []);
-  const activeIncome = income.flatMap((category) => [category, ...category.children]);
-  const defaultCategory = activeIncome.find((category) => category.name.toLowerCase() === "salary")?.id ?? "";
-  const selectedCategory = categoryId || defaultCategory;
-  const dkk = accounts.data?.filter((account) => account.currency === "DKK" && !account.archivedAt) ?? [];
+  const dkk =
+    accounts.data?.filter((account) => account.currency === "DKK" && !account.archivedAt && !account.kind) ??
+    [];
   const selectedAccount = accountId || (dkk.length === 1 ? (dkk[0]?.id ?? "") : "");
   const net = danishMinor(draft.net);
   const lines = draft.lines.flatMap((line): PayrollLine[] => {
@@ -127,6 +123,7 @@ function Review({
     return normalized ? [normalized] : [];
   });
   const computed = payrollNet(lines);
+  const posting = usePostingPreview(lines, accounts.data ?? []);
   const reconciled =
     net !== undefined &&
     net > 0 &&
@@ -167,9 +164,10 @@ function Review({
       netMinor: net,
       lines,
       reviewedIds,
+      posting: posting.posting,
       deposit: selected
         ? { entryId: selected.id, version: selected.version }
-        : { accountId: selectedAccount, categoryId: selectedCategory },
+        : { accountId: selectedAccount },
     });
     if (!payload.success) {
       setError(payload.error.issues[0]?.message ?? "Check the payslip fields.");
@@ -203,7 +201,8 @@ function Review({
     ["periodEnd", "Period end"],
     ["payDate", "Payment date"],
   ] as const;
-  const ready = entryId !== undefined && Boolean(entryId || (selectedAccount && selectedCategory));
+  const ready =
+    entryId !== undefined && Boolean(entryId || selectedAccount) && !!accounts.data && posting.ready;
   return (
     <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-6">
       <h2 className="text-lg font-semibold">Review payslip</h2>
@@ -259,24 +258,9 @@ function Review({
                   ))}
                 </NativeSelect>
               </label>
-              <label className="space-y-2" htmlFor="payslip-category">
-                <span className="text-sm font-medium">Income category</span>
-                <NativeSelect
-                  id="payslip-category"
-                  className="w-full"
-                  value={selectedCategory}
-                  onChange={(event) => setCategoryId(event.target.value)}
-                >
-                  <option value="">Choose an income category</option>
-                  {activeIncome.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </label>
             </div>
           )}
+          <PostingPreview model={posting} net={computed} date={draft.payDate} />
           {duplicate && (
             <div className="space-y-2 rounded-xl border p-3">
               <p role="alert">

@@ -50,6 +50,7 @@ export const csvRowSchema = z.object({
   userId: refId,
   notes: z.string().max(NOTES_MAX).optional(),
   icon: z.string().max(64).optional(),
+  allowPayrollMatch: z.boolean().optional(),
 });
 export type CsvRow = z.infer<typeof csvRowSchema>;
 
@@ -63,6 +64,7 @@ export interface ImportCheckResult {
   fingerprint: string;
   /** An entry with this fingerprint is already stored. */
   exists: boolean;
+  possiblePayrollMatch?: boolean;
 }
 export interface ImportCheckResponse {
   results: ImportCheckResult[];
@@ -107,4 +109,5 @@ export interface ImportUndoPreview {
   editedCount: number;
   /** Entries dated on or before their account's latest reconciliation. */
   reconciledCount: number;
+  payrollCount?: number;
 }

@@ -105,9 +105,21 @@ export const DEFAULT_CATEGORIES: Record<CategoryType, DefaultCategory[]> = {
     },
     { name: "Gifts", icon: "IconGift", colour: "#e03131" },
     { name: "Other", icon: "IconTag", colour: "#868e96" },
+    {
+      name: "Taxes",
+      icon: "IconReceipt2",
+      colour: "#5f3dc4",
+      children: [
+        { name: "A-skat", icon: "IconReceipt2" },
+        { name: "AM-bidrag", icon: "IconReceipt2" },
+      ],
+    },
+    { name: "Payroll deductions", icon: "IconReceipt2", colour: "#5f3dc4" },
   ],
   income: [
     { name: "Salary", icon: "IconCash", colour: "#2f9e44" },
+    { name: "Employer pension contribution", icon: "IconPigMoney", colour: "#099268" },
+    { name: "Tax refunds", icon: "IconReceipt2", colour: "#2f9e44" },
     { name: "Bonus", icon: "IconTrophy", colour: "#66a80f" },
     { name: "Interest", icon: "IconPigMoney", colour: "#099268" },
     { name: "Gifts received", icon: "IconGift", colour: "#d6336c" },
