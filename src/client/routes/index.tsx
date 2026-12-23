@@ -679,7 +679,7 @@ function MonthBody({
       )}
 
       {(filteredCats.length > 0 || showBreakdown) && (
-        <div className="grid items-start gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
           {filteredCats.length > 0 && (
             <DonutChart
               categories={filteredCats}
@@ -840,7 +840,7 @@ function Breakdown({
     });
 
   return (
-    <section aria-label={`${title} by category`}>
+    <section aria-label={`${title} by category`} className="min-w-0">
       <Card className="gap-3 pb-2">
         <CardHeader>
           <CardTitle>
@@ -859,7 +859,9 @@ function Breakdown({
                 <CategoryIcon icon={cat.icon} colour={cat.colour} />
                 <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium">{cat.name}</span>
+                    <span className="min-w-0 truncate font-medium" title={cat.name}>
+                      {cat.name}
+                    </span>
                     <span className="shrink-0 font-numbers text-xs text-muted-foreground">
                       {percent(cat.totalMinor, totalMinor)}
                     </span>
@@ -870,7 +872,7 @@ function Breakdown({
                   whole
                   minor={display.convert(cat.totalMinor)}
                   currency={display.currency}
-                  className="w-24 text-right font-medium md:w-28"
+                  className="max-w-[55%] min-w-20 shrink-0 text-right font-medium whitespace-normal [overflow-wrap:anywhere] md:min-w-28"
                 />
                 {expandable ? (
                   <IconChevronDown
@@ -893,12 +895,12 @@ function Breakdown({
                     type="button"
                     aria-expanded={expanded}
                     onClick={() => toggle(cat.id)}
-                    className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-muted/60"
+                    className="flex w-full items-center gap-2 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-muted/60 sm:gap-3"
                   >
                     {line}
                   </button>
                 ) : (
-                  <div className="flex items-center gap-3 px-2 py-2.5">{line}</div>
+                  <div className="flex items-center gap-2 px-2 py-2.5 sm:gap-3">{line}</div>
                 )}
                 {expandable && expanded && (
                   <ul className="mr-2 mb-2 ml-6 flex flex-col rounded-xl bg-muted/40 px-2 py-1">
@@ -950,17 +952,19 @@ function SubLine({
   display: DisplayCurrency;
 }) {
   return (
-    <li className="flex items-center gap-3 py-1.5 text-sm">
+    <li className="flex items-center gap-2 py-1.5 text-sm sm:gap-3">
       <CategoryIcon icon={icon} colour={colour} size="sm" />
-      <span className="flex-1 truncate text-muted-foreground">{name}</span>
-      <span className="w-10 text-right font-numbers text-xs text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate text-muted-foreground" title={name}>
+        {name}
+      </span>
+      <span className="w-9 shrink-0 text-right font-numbers text-xs text-muted-foreground sm:w-10">
         {percent(minor, parentMinor)}
       </span>
       <Money
         whole
         minor={display.convert(minor)}
         currency={display.currency}
-        className="w-24 text-right md:w-28"
+        className="max-w-[50%] min-w-20 shrink-0 text-right whitespace-normal [overflow-wrap:anywhere] md:min-w-28"
       />
       <span className="w-4 shrink-0" />
     </li>

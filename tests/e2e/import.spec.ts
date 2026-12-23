@@ -41,10 +41,11 @@ test("a CSV imports into the month view, and uploading it again adds nothing", a
   expect(res.status(), await res.text()).toBe(201);
 
   const category = `Climbing ${suffix}`;
+  const subcategory = "ClimbingGearTrainingEquipmentAndAnnualMembershipExpenses";
   const date = today();
   const csv = [
     "date,type,amount,currency,account,category,subcategory,partner,notes",
-    `${date},expense,42.50,EUR,${accountName},${category},Gym,${EMAIL},Chalk ${suffix}`,
+    `${date},expense,42.50,EUR,${accountName},${category},${subcategory},${EMAIL},Chalk ${suffix}`,
     `${date},expense,3.20,EUR,${accountName},${category},,${EMAIL},Coffee ${suffix}`,
     `${date},expense,3.20,EUR,${accountName},${category},,${EMAIL},Coffee ${suffix}`,
   ].join("\n");
@@ -61,6 +62,24 @@ test("a CSV imports into the month view, and uploading it again adds nothing", a
 
   await page.getByRole("link", { name: "Open the month view" }).click();
   await expect(page.getByText(category).first()).toBeVisible();
+  if (test.info().project.name === "mobile") {
+    await page.setViewportSize({ width: 320, height: 720 });
+    const breakdown = page.getByRole("region", { name: "Expenses by category" });
+    await breakdown.getByRole("button", { name: new RegExp(category) }).click();
+    const label = breakdown.getByText(subcategory, { exact: true });
+    await expect(label).toBeVisible();
+    await expect(label).toHaveCSS("text-overflow", "ellipsis");
+    const viewport = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      contentWidth: document.documentElement.scrollWidth,
+    }));
+    expect(viewport).toEqual({ width: 320, contentWidth: 320 });
+    const labelWidths = await label.evaluate((node) => ({
+      width: node.clientWidth,
+      textWidth: node.scrollWidth,
+    }));
+    expect(labelWidths.textWidth).toBeGreaterThan(labelWidths.width);
+  }
   const entries: { notes: string | null }[] = await (
     await page.request.get(`/api/entries?month=${date.slice(0, 7)}`)
   ).json();
