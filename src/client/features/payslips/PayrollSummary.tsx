@@ -45,16 +45,43 @@ export function PayrollSummary({ ownerId, year }: { ownerId: string; year: numbe
   const query = usePayroll(ownerId, year);
   if (query.isPending) return <p role="status">Loading payroll…</p>;
   if (query.isError) return <p role="alert">Payroll could not be loaded.</p>;
-  if (!query.data.length)
-    return (
-      <div className="space-y-2 rounded-2xl border bg-card p-4">
-        <p>No payslips for {year}.</p>
-        <Link to="/import" search={{ mode: "payslip" }} className="text-primary underline">
-          Import a payslip
-        </Link>
-      </div>
-    );
-  const slips = query.data;
+  const slips = query.data.filter((slip) => slip.ownerId === ownerId);
+  const partnerSlips = query.data.filter((slip) => slip.ownerId !== ownerId);
+  return (
+    <div className="space-y-4">
+      {slips.length ? (
+        <OwnPayroll slips={slips} />
+      ) : (
+        <div className="space-y-2 rounded-2xl border bg-card p-4">
+          <p>No payslips for {year}.</p>
+          <Link to="/import" search={{ mode: "payslip" }} className="text-primary underline">
+            Import a payslip
+          </Link>
+        </div>
+      )}
+      {partnerSlips.length > 0 && (
+        <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-6">
+          <h2 className="text-lg font-semibold">Imported for your partner</h2>
+          <ul className="space-y-2 text-sm">
+            {partnerSlips.map((slip) => (
+              <li key={slip.id}>
+                <Link
+                  to="/import"
+                  search={{ mode: "payslip", payslip: slip.id }}
+                  className="text-primary underline"
+                >
+                  {slip.ownerName} · {slip.payDate} · <Money currency="DKK" minor={slip.netMinor} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function OwnPayroll({ slips }: { slips: Payslip[] }) {
   const annual = totals(slips);
   const months = new Map<string, Payslip[]>();
   for (const slip of slips) {
@@ -64,7 +91,7 @@ export function PayrollSummary({ ownerId, year }: { ownerId: string; year: numbe
     else months.set(month, [slip]);
   }
   return (
-    <div className="space-y-4">
+    <>
       <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-6">
         <h2 className="text-lg font-semibold">Payroll totals in DKK</h2>
         <div className="grid gap-4 md:grid-cols-2">
@@ -128,6 +155,6 @@ export function PayrollSummary({ ownerId, year }: { ownerId: string; year: numbe
           );
         })}
       </section>
-    </div>
+    </>
   );
 }

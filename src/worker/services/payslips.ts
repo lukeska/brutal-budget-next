@@ -34,8 +34,16 @@ export async function findDeposits(db: D1Database, user: string, payDate: string
   return results;
 }
 
+export async function requirePayslipOwner(db: D1Database, ownerId: string) {
+  if (!(await db.prepare("SELECT id FROM users WHERE id = ?").bind(ownerId).first())) {
+    throw invalid("ownerId", "Choose a household partner.");
+  }
+}
+
 interface SlipRow {
   id: string;
+  owner_id: string;
+  owner_name: string;
   entry_id: string | null;
   posting_id: string | null;
   period_start: string;
@@ -53,11 +61,11 @@ async function loadSlips(
   ...args: string[]
 ) {
   const { results } = await db
-    .prepare(`SELECT p.id, p.entry_id, p.period_start, p.period_end,
+    .prepare(`SELECT p.id, p.user_id AS owner_id, u.name AS owner_name, p.entry_id, p.period_start, p.period_end,
       p.pay_date, p.net_minor, l.code, l.amount_minor, g.id AS posting_id
-    FROM payslips p LEFT JOIN payslip_lines l ON l.payslip_id = p.id
+    FROM payslips p JOIN users u ON u.id = p.user_id LEFT JOIN payslip_lines l ON l.payslip_id = p.id
     LEFT JOIN payroll_postings g ON g.payslip_id = p.id
-    WHERE p.user_id = ?1 AND ${filter}
+    WHERE (p.user_id = ?1 OR p.imported_by = ?1) AND ${filter}
     ORDER BY p.pay_date DESC, p.id, l.position`)
     .bind(user, ...args)
     .all<SlipRow>();
@@ -67,6 +75,8 @@ async function loadSlips(
     if (!slip) {
       slip = {
         id: row.id,
+        ownerId: row.owner_id,
+        ownerName: row.owner_name,
         entryId: row.entry_id,
         ...(row.posting_id ? { postingId: row.posting_id } : {}),
         periodStart: row.period_start,
@@ -92,18 +102,29 @@ export async function getPayslip(db: D1Database, user: string, id: string) {
   return slip;
 }
 
-async function sameFile(db: D1Database, user: string, fingerprint: string) {
-  return db
-    .prepare("SELECT id FROM payslips WHERE user_id = ? AND fingerprint = ?")
-    .bind(user, fingerprint)
-    .first<{ id: string }>();
+async function replayFile(db: D1Database, actorId: string, ownerId: string, fingerprint: string) {
+  const saved = await db
+    .prepare(`SELECT id, user_id, imported_by FROM payslips WHERE fingerprint = ?1
+    ORDER BY (user_id = ?2) DESC, id LIMIT 1`)
+    .bind(fingerprint, ownerId)
+    .first<{ id: string; user_id: string; imported_by: string | null }>();
+  if (!saved) return;
+  if (saved.user_id !== ownerId || (saved.user_id !== actorId && saved.imported_by !== actorId)) {
+    throw new HttpError(409, "payslip_already_imported", {
+      message: "This PDF has already been imported. Open the saved payslip from its owner's Payroll view.",
+    });
+  }
+  return { slip: await getPayslip(db, actorId, saved.id), replay: true as const };
 }
 
-const unreviewed = `SELECT id, pay_date, net_minor, identity FROM payslips
+const unreviewed = `SELECT id, pay_date, net_minor, identity, user_id, imported_by FROM payslips
   WHERE user_id = ?1 AND period_start = ?2 AND period_end = ?3
-  AND (identity = ?4 OR id NOT IN (SELECT value FROM json_each(?5)))`;
+  AND (identity = ?4 OR (id NOT IN (SELECT value FROM json_each(?5))
+    AND (?7 = 0 OR user_id = ?6 OR imported_by = ?6)))`;
 
-async function checkPeriod(db: D1Database, args: [string, string, string, string, string], identity: string) {
+type PeriodArgs = [string, string, string, string, string, string, number];
+
+async function checkPeriod(db: D1Database, actorId: string, args: PeriodArgs, identity: string) {
   const { results } = await db
     .prepare(unreviewed)
     .bind(...args)
@@ -112,34 +133,42 @@ async function checkPeriod(db: D1Database, args: [string, string, string, string
       pay_date: string;
       net_minor: number;
       identity: string;
+      user_id: string;
+      imported_by: string | null;
     }>();
   if (results.length) {
+    const visible = results.filter((row) => row.user_id === actorId || row.imported_by === actorId);
     throw new HttpError(409, "possible_duplicate", {
-      matches: results.map(({ id, pay_date, net_minor }) => ({ id, payDate: pay_date, netMinor: net_minor })),
+      matches: visible.map(({ id, pay_date, net_minor }) => ({ id, payDate: pay_date, netMinor: net_minor })),
+      partnerMatches: visible.length < results.length,
       samePayroll: results.some((row) => row.identity === identity),
     });
   }
 }
 
 export async function savePayslip(db: D1Database, user: string, input: PayslipSave) {
-  if (input.ownerId !== user)
+  if (input.importerId !== undefined && input.importerId !== user)
     throw new HttpError(409, "session_changed", {
       message: "The signed-in user changed. Reopen the importer.",
     });
-  const replay = await sameFile(db, user, input.fingerprint);
-  if (replay) return { slip: await getPayslip(db, user, replay.id), replay: true };
+  const ownerId = input.ownerId;
+  await requirePayslipOwner(db, ownerId);
+  const replay = await replayFile(db, user, ownerId, input.fingerprint);
+  if (replay) return replay;
 
   const byCode = new Map<PayrollCode, number>();
   for (const line of input.lines) byCode.set(line.code, (byCode.get(line.code) ?? 0) + line.amountMinor);
   const identity = await sha256Hex(
     JSON.stringify([input.payDate, input.netMinor, Array.from(byCode).sort()]),
   );
-  const periodArgs: [string, string, string, string, string] = [
-    user,
+  const periodArgs: PeriodArgs = [
+    ownerId,
     input.periodStart,
     input.periodEnd,
     identity,
     JSON.stringify(input.reviewedIds),
+    user,
+    Number(input.reviewedPartnerMatches ?? false),
   ];
   const id = v7();
   const { deposit } = input;
@@ -150,7 +179,7 @@ export async function savePayslip(db: D1Database, user: string, input: PayslipSa
     const posting =
       input.posting &&
       (await preparePayrollPosting(db, {
-        userId: user,
+        userId: ownerId,
         slipId: id,
         date: input.payDate,
         net: input.netMinor,
@@ -164,7 +193,7 @@ export async function savePayslip(db: D1Database, user: string, input: PayslipSa
     else if ("accountId" in deposit) {
       if (!deposit.categoryId) throw invalid("categoryId", "Choose an income category.");
       statements.push(
-        await preparePayslipIncome(db, user, {
+        await preparePayslipIncome(db, ownerId, {
           id: entryId,
           kind: "income",
           date: input.payDate,
@@ -179,10 +208,10 @@ export async function savePayslip(db: D1Database, user: string, input: PayslipSa
     // line insert fails its foreign key check. D1 rolls back the entire batch, including any deposit.
     statements.push(
       db
-        .prepare(`INSERT INTO payslips (id, user_id, entry_id, fingerprint, identity, period_start, period_end, pay_date, net_minor)
-    SELECT ?6, ?1, e.id, ?7, ?4, ?2, ?3, ?8, ?9 FROM entries e JOIN accounts a ON a.id = e.account_id
-    WHERE e.id = ?10 AND e.version = ?11 AND e.user_id = ?1 AND e.account_amount_minor = ?9 AND ${eligible}
-      AND NOT EXISTS (${unreviewed})`)
+        .prepare(`INSERT INTO payslips (id, user_id, entry_id, fingerprint, identity, period_start, period_end, pay_date, net_minor, imported_by)
+    SELECT ?8, ?1, e.id, ?9, ?4, ?2, ?3, ?10, ?11, ?6 FROM entries e JOIN accounts a ON a.id = e.account_id
+    WHERE e.id = ?12 AND e.version = ?13 AND e.user_id = ?1 AND e.account_amount_minor = ?11 AND ${eligible}
+      AND NOT EXISTS (${unreviewed}) AND NOT EXISTS (SELECT 1 FROM payslips WHERE fingerprint = ?9)`)
         .bind(...periodArgs, id, input.fingerprint, input.payDate, input.netMinor, entryId, version),
     );
     statements.push(
@@ -195,9 +224,9 @@ export async function savePayslip(db: D1Database, user: string, input: PayslipSa
     if (posting) statements.push(...posting.afterSlip);
     await db.batch(statements);
   } catch (error) {
-    const saved = await sameFile(db, user, input.fingerprint);
-    if (saved) return { slip: await getPayslip(db, user, saved.id), replay: true };
-    await checkPeriod(db, periodArgs, identity);
+    const saved = await replayFile(db, user, ownerId, input.fingerprint);
+    if (saved) return saved;
+    await checkPeriod(db, user, periodArgs, identity);
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
       throw input.posting ? postingConflict() : staleDeposit();
     throw error;
@@ -216,7 +245,7 @@ export async function postSavedPayslip(
   const { entryId, version, accountId } = await upgradeDeposit(db, slip, input.deposit);
   try {
     const posting = await preparePayrollPosting(db, {
-      userId: user,
+      userId: slip.ownerId,
       slipId: id,
       date: slip.payDate,
       net: slip.netMinor,
@@ -230,7 +259,7 @@ export async function postSavedPayslip(
       .prepare(`UPDATE payslips SET entry_id = ?1 WHERE id = ?2 AND user_id = ?3 AND entry_id IS NULL
       AND EXISTS (SELECT 1 FROM entries e JOIN accounts a ON a.id = e.account_id WHERE e.id = ?1
         AND e.version = ?4 AND e.user_id = ?3 AND e.account_amount_minor = payslips.net_minor AND ${eligible})`)
-      .bind(entryId, id, user, version);
+      .bind(entryId, id, slip.ownerId, version);
     await db.batch([...posting.beforeSlip, ...(slip.entryId ? [] : [attach]), ...posting.afterSlip]);
   } catch (error) {
     const updated = await getPayslip(db, user, id);
@@ -269,12 +298,13 @@ export async function changeDeposit(
   id: string,
   link: { entryId: string; version: number } | null,
 ) {
-  if ((await getPayslip(db, user, id)).postingId) throw postingLocked();
+  const current = await getPayslip(db, user, id);
+  if (current.postingId) throw postingLocked();
   if (!link) {
     await db
       .prepare(`UPDATE payslips SET entry_id = NULL WHERE id = ? AND user_id = ?
       AND NOT EXISTS (SELECT 1 FROM payroll_postings WHERE payslip_id = payslips.id)`)
-      .bind(id, user)
+      .bind(id, current.ownerId)
       .run();
     const slip = await getPayslip(db, user, id);
     if (slip.postingId) throw postingLocked();
@@ -285,7 +315,7 @@ export async function changeDeposit(
     WHERE id = ?1 AND user_id = ?2 AND entry_id IS NULL AND EXISTS (
       SELECT 1 FROM entries e JOIN accounts a ON a.id = e.account_id WHERE e.id = ?3 AND e.version = ?4
       AND e.user_id = ?2 AND e.account_amount_minor = payslips.net_minor AND ${eligible})`)
-    .bind(id, user, link.entryId, link.version)
+    .bind(id, current.ownerId, link.entryId, link.version)
     .run();
   const slip = await getPayslip(db, user, id);
   if (!meta.changes && slip.entryId !== link.entryId) throw staleDeposit();

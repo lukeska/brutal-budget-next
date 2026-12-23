@@ -80,6 +80,64 @@ beforeEach(async () => {
 
 const posting = { pension: { name: "Pension" }, atp: { name: "ATP" } };
 
+it("imports for a partner and credits their deposit, tax and pension entries", async () => {
+  const entryId = v7();
+  const deposit = {
+    id: entryId,
+    kind: "income",
+    accountId: "dkk",
+    categoryId: "salary",
+    date: input.payDate,
+    amountMinor: input.netMinor,
+    currency: "DKK",
+  };
+  expect((await call("POST", "/entries", deposit, "bob")).status).toBe(201);
+  expect((await call("POST", "/entries", { ...deposit, id: v7() })).status).toBe(201);
+  const matches = await call("POST", "/payslips/deposits", {
+    payDate: input.payDate,
+    netMinor: input.netMinor,
+    ownerId: "bob",
+  });
+  expect(await matches.json()).toMatchObject([{ id: entryId }]);
+  const request = {
+    ...input,
+    ownerId: "bob",
+    importerId: "alice",
+    posting,
+    deposit: { entryId, version: 1 },
+  };
+  expect((await call("POST", "/payslips", { ...request, ownerId: "elsewhere" })).status).toBe(422);
+  expect((await call("POST", "/payslips", { ...request, importerId: "bob" })).status).toBe(409);
+  const saved = await call("POST", "/payslips", request);
+  const slip = await saved.json<Payslip>();
+  expect(saved.status, JSON.stringify(slip)).toBe(201);
+  expect(slip).toMatchObject({ ownerId: "bob", ownerName: "Bob", entryId });
+  expect(await (await call("GET", "/payslips?year=2026", undefined, "bob")).json()).toEqual([slip]);
+  expect(await (await call("GET", `/payslips/${slip.id}`)).json()).toEqual(slip);
+  expect(
+    await env.DB.prepare(`SELECT DISTINCT e.user_id FROM entries e JOIN payroll_posting_entries p ON p.entry_id = e.id
+    WHERE p.posting_id = ?`)
+      .bind(slip.postingId)
+      .all(),
+  ).toMatchObject({ results: [{ user_id: "bob" }] });
+  expect((await call("POST", "/payslips", { ...request, ownerId: "alice" })).status).toBe(409);
+  expect((await call("DELETE", `/payslips/${slip.id}/posting/${slip.postingId}`)).status).toBe(200);
+  expect(await (await call("GET", `/entries/${entryId}`)).json()).toMatchObject({
+    kind: "income",
+    userId: "bob",
+  });
+});
+
+it("asks for confirmation without exposing a partner's private payslip details", async () => {
+  const first = await call("POST", "/payslips", { ...input, ownerId: "bob" }, "bob");
+  expect(first.status).toBe(201);
+  const request = { ...input, ownerId: "bob", payDate: "2026-01-03", fingerprint: "b".repeat(64) };
+  const warning = await call("POST", "/payslips", request);
+  expect(warning.status).toBe(409);
+  expect(await warning.json()).toMatchObject({ matches: [], partnerMatches: true, samePayroll: false });
+  expect((await call("POST", "/payslips", { ...request, reviewedPartnerMatches: true })).status).toBe(201);
+});
+
 it("posts gross pay, taxes and pension atomically, and retries return the same posting", async () => {
   const request = { ...input, posting, deposit: { accountId: "dkk" } };
   const replies = await Promise.all([call("POST", "/payslips", request), call("POST", "/payslips", request)]);

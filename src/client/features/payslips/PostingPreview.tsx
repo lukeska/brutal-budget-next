@@ -37,6 +37,7 @@ export function usePostingPreview(lines: PayrollLine[], accounts: Account[]) {
     posting,
     ready,
     pensionAccounts,
+    reset: () => setChoices({}),
     choose: (key: keyof PayrollAccounts, choice: NonNullable<PayrollAccounts[typeof key]>) =>
       setChoices((current) => ({ ...current, [key]: choice })),
   };

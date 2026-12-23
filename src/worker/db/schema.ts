@@ -240,6 +240,7 @@ export const payslips = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
+    importedBy: text("imported_by").references(() => users.id, { onDelete: "set null" }),
     entryId: text("entry_id")
       .unique()
       .references(() => entries.id, { onDelete: "set null" }),
@@ -254,6 +255,8 @@ export const payslips = sqliteTable(
   (t) => [
     uniqueIndex("payslips_owner_fingerprint").on(t.userId, t.fingerprint),
     index("payslips_owner_pay_date").on(t.userId, t.payDate),
+    index("payslips_importer_pay_date").on(t.importedBy, t.payDate),
+    index("payslips_file_fingerprint").on(t.fingerprint),
     index("payslips_owner_period").on(t.userId, t.periodStart, t.periodEnd),
     check("payslips_dkk", sql`${t.currency} = 'DKK'`),
     check("payslips_positive_net", sql`${t.netMinor} > 0`),

@@ -80,7 +80,7 @@ export function PayslipDetail({
         </Link>
       </div>
       <p className="text-sm text-muted-foreground">
-        Pay period {slip.periodStart} to {slip.periodEnd} · Paid {slip.payDate}
+        {slip.ownerName} · Pay period {slip.periodStart} to {slip.periodEnd} · Paid {slip.payDate}
       </p>
       <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2">
         {slip.lines.map((line, index) => (
@@ -142,7 +142,9 @@ export function PayslipDetail({
               variant="outline"
               disabled={busy}
               onClick={() =>
-                void act(async () => setMatches(await findDeposits(slip.payDate, slip.netMinor)))
+                void act(async () =>
+                  setMatches(await findDeposits(slip.payDate, slip.netMinor, slip.ownerId)),
+                )
               }
             >
               Find replacement deposit

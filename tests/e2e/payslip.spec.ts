@@ -78,6 +78,10 @@ test("imports Danløn locally and records payroll with one net deposit", async (
     buffer: fixture(day, period),
   });
   await expect(page.getByLabel("Printed net pay (DKK)")).toHaveValue("31.094,00");
+  const people = await (await page.request.get("/api/settings")).json();
+  const forPartner = info.project.name === "mobile";
+  const ownerId = forPartner ? people.partner.id : people.me.id;
+  if (forPartner) await page.getByLabel("Payslip belongs to").selectOption({ label: "Bob" });
   await page.getByRole("button", { name: "Find salary deposit" }).click();
   await page.getByLabel("Receiving account").selectOption(accountId);
   await expect(page.getByRole("heading", { name: "Ledger preview" })).toBeVisible();
@@ -87,16 +91,23 @@ test("imports Danløn locally and records payroll with one net deposit", async (
   await expect(page.getByText("Posted to ledger", { exact: true })).toBeVisible();
   expect(requests.join(" ")).not.toMatch(/Local synthetic|%PDF|Danløn/);
   await page.getByRole("link", { name: "Payroll statistics" }).click();
-  await expect(page.getByRole("heading", { name: "Payroll totals in DKK" })).toBeVisible();
-  await expect(page.getByText("Taxes withheld").first()).toBeVisible();
-  await expect(page.getByText("Unavailable").first()).toBeVisible();
+  if (forPartner) {
+    await expect(page.getByRole("heading", { name: "Imported for your partner" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Payroll totals in DKK" })).toHaveCount(0);
+  } else {
+    await expect(page.getByRole("heading", { name: "Payroll totals in DKK" })).toBeVisible();
+    await expect(page.getByText("Taxes withheld").first()).toBeVisible();
+    await expect(page.getByText("Unavailable").first()).toBeVisible();
+  }
   const records = (await (await page.request.get("/api/payslips?year=2026")).json()) as {
     id: string;
     entryId: string;
     payDate: string;
+    ownerId: string;
   }[];
   const saved = records.filter((slip) => slip.payDate === `2026-01-${day}`);
   expect(saved).toHaveLength(1);
+  expect(saved[0]?.ownerId).toBe(ownerId);
   const { id, entryId } = saved[0]!;
   const deposit = await (await page.request.get(`/api/entries/${entryId}`)).json();
   expect(deposit).toMatchObject({
@@ -104,6 +115,7 @@ test("imports Danløn locally and records payroll with one net deposit", async (
     toAmountMinor: 3109400,
     currency: "DKK",
     toAccountId: accountId,
+    userId: ownerId,
   });
   await page.goto(`/import?mode=payslip&payslip=${id}`);
   await page.getByRole("button", { name: "Undo payroll posting" }).click();

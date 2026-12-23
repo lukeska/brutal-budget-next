@@ -195,7 +195,7 @@ export async function undoPayrollPosting(db: D1Database, user: string, payslipId
     .prepare(`SELECT g.id, g.bank_entry_id, g.bank_account_id, g.original_category_id,
       g.original_currency, g.original_minor
     FROM payroll_postings g JOIN payslips p ON p.id = g.payslip_id
-    WHERE p.id = ?1 AND p.user_id = ?2 AND g.id = ?3`)
+    WHERE p.id = ?1 AND (p.user_id = ?2 OR p.imported_by = ?2) AND g.id = ?3`)
     .bind(payslipId, user, postingId)
     .first<{
       id: string;

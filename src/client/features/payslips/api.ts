@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api, apiFetch } from "../../lib/api";
 
 export const payslipsKey = ["payslips"] as const;
-export const findDeposits = (payDate: string, netMinor: number) =>
-  api.post<DepositCandidate[]>("/api/payslips/deposits", { payDate, netMinor });
+export const findDeposits = (payDate: string, netMinor: number, ownerId: string) =>
+  api.post<DepositCandidate[]>("/api/payslips/deposits", { payDate, netMinor, ownerId });
 
 export function usePayroll(ownerId: string, year: number) {
   return useQuery({

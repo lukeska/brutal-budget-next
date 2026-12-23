@@ -45,16 +45,19 @@ export const payrollUpgradeSchema = z.strictObject({
   deposit: z.union([depositLink, z.strictObject({ accountId: ref })]).optional(),
 });
 export const depositSearch = z.strictObject({ payDate: isoDate, netMinor: amount.positive() });
+export const payslipDepositSearch = depositSearch.extend({ ownerId: ref.optional() });
 
 export const payslipSaveSchema = z
   .strictObject({
     ownerId: ref,
+    importerId: ref.optional(),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     periodStart: isoDate,
     periodEnd: isoDate,
     ...depositSearch.shape,
     lines: z.array(payrollLineSchema).min(1).max(50),
     reviewedIds: z.array(z.uuid()).max(50).default([]),
+    reviewedPartnerMatches: z.boolean().optional(),
     deposit: z.union([depositLink, depositCreate]),
     posting: payrollAccountsSchema.optional(),
   })
@@ -74,6 +77,8 @@ export const payslipSaveSchema = z
 export type PayslipSave = z.infer<typeof payslipSaveSchema>;
 export interface Payslip {
   id: string;
+  ownerId: string;
+  ownerName: string;
   periodStart: string;
   periodEnd: string;
   payDate: string;

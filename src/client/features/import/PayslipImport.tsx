@@ -19,6 +19,7 @@ import { useAccounts } from "../accounts/api";
 import { invalidateEntryViews } from "../entries/api";
 import { findDeposits, payslipsKey } from "../payslips/api";
 import { PostingPreview, usePostingPreview } from "../payslips/PostingPreview";
+import { useSettings } from "../settings/api";
 import {
   danishAmount,
   danishMinor,
@@ -31,6 +32,7 @@ import {
 interface Duplicate {
   matches: Pick<Payslip, "id" | "payDate" | "netMinor">[];
   samePayroll: boolean;
+  partnerMatches?: boolean;
 }
 
 export function PayslipImport({ ownerId, onSaved }: { ownerId: string; onSaved: (id: string) => void }) {
@@ -105,6 +107,7 @@ function Review({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
+  const [recipientId, setRecipientId] = useState(ownerId);
   const [candidates, setCandidates] = useState<DepositCandidate[]>();
   const [entryId, setEntryId] = useState<string>();
   const [accountId, setAccountId] = useState("");
@@ -113,6 +116,8 @@ function Review({
   const [error, setError] = useState("");
   const client = useQueryClient();
   const accounts = useAccounts();
+  const { data: settings } = useSettings();
+  const recipientName = recipientId === ownerId ? (settings?.me.name ?? "Me") : settings?.partner?.name;
   const dkk =
     accounts.data?.filter((account) => account.currency === "DKK" && !account.archivedAt && !account.kind) ??
     [];
@@ -142,7 +147,7 @@ function Review({
     setBusy(true);
     setError("");
     try {
-      const matches = await findDeposits(draft.payDate, net ?? 0);
+      const matches = await findDeposits(draft.payDate, net ?? 0, recipientId);
       setCandidates(matches);
       setEntryId(matches.length <= 1 ? (matches[0]?.id ?? "") : undefined);
       setDuplicate(undefined);
@@ -153,17 +158,19 @@ function Review({
     }
   }
 
-  async function save(reviewedIds: string[] = []) {
+  async function save(confirmedDuplicate?: Duplicate) {
     const selected = candidates?.find((candidate) => candidate.id === entryId);
     const payload = payslipSaveSchema.safeParse({
-      ownerId,
+      ownerId: recipientId,
+      importerId: ownerId,
       fingerprint,
       periodStart: draft.periodStart,
       periodEnd: draft.periodEnd,
       payDate: draft.payDate,
       netMinor: net,
       lines,
-      reviewedIds,
+      reviewedIds: confirmedDuplicate?.matches.map((match) => match.id),
+      reviewedPartnerMatches: confirmedDuplicate?.partnerMatches,
       posting: posting.posting,
       deposit: selected
         ? { entryId: selected.id, version: selected.version }
@@ -186,7 +193,11 @@ function Review({
         setDuplicate((previous) => {
           const matches = new Map(previous?.matches.map((match) => [match.id, match]));
           for (const match of conflict.matches) matches.set(match.id, match);
-          return { ...conflict, matches: [...matches.values()] };
+          return {
+            ...conflict,
+            matches: [...matches.values()],
+            partnerMatches: previous?.partnerMatches || conflict.partnerMatches,
+          };
         });
       } else {
         setError(errorMessage(failure, "Could not save this payslip. Try again."));
@@ -210,7 +221,7 @@ function Review({
         <fieldset disabled={busy} className="space-y-4">
           <legend className="mb-2 font-medium">Salary deposit</legend>
           <p>
-            Take-home pay <Money currency="DKK" minor={computed} />
+            Take-home pay for {recipientName} <Money currency="DKK" minor={computed} />
           </p>
           {candidates.length ? (
             <label className="block space-y-2" htmlFor="payslip-existing-deposit">
@@ -282,10 +293,7 @@ function Review({
                 </Link>
               ))}
               {!duplicate.samePayroll && (
-                <Button
-                  disabled={!ready}
-                  onClick={() => void save(duplicate.matches.map((match) => match.id))}
-                >
+                <Button disabled={!ready} onClick={() => void save(duplicate)}>
                   Save separate payment
                 </Button>
               )}
@@ -314,6 +322,32 @@ function Review({
         </fieldset>
       ) : (
         <fieldset disabled={busy} className="space-y-4">
+          <label className="block space-y-2" htmlFor="payslip-owner">
+            <span className="text-sm font-medium">Payslip belongs to</span>
+            <NativeSelect
+              id="payslip-owner"
+              className="w-full"
+              value={recipientId}
+              onChange={(event) => {
+                setRecipientId(event.target.value);
+                setCandidates(undefined);
+                setEntryId(undefined);
+                setAccountId("");
+                posting.reset();
+                setDuplicate(undefined);
+                setError("");
+              }}
+            >
+              <option value={ownerId}>{settings?.me.name ? `${settings.me.name} (me)` : "Me"}</option>
+              {settings?.partner && <option value={settings.partner.id}>{settings.partner.name}</option>}
+            </NativeSelect>
+          </label>
+          {recipientId !== ownerId && (
+            <p className="text-sm text-muted-foreground">
+              You and {recipientName} can open this payslip. Its totals will appear in {recipientName}’s
+              Payroll report.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             {dates.map(([key, label]) => (
               <label key={key} className="space-y-2" htmlFor={`payslip-${key}`}>
