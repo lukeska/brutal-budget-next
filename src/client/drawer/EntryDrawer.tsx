@@ -47,15 +47,21 @@ export function EntryDrawer() {
   const drawer = useDrawer();
   if (!drawer.open) return null;
   return (
-    <OpenEntryDrawer key={drawer.mode === "edit" ? `edit:${drawer.entryId}` : "create"} drawer={drawer} />
+    <OpenEntryDrawer
+      key={drawer.mode === "edit" ? `edit:${drawer.entryId}` : `create:${drawer.categoryId ?? ""}`}
+      drawer={drawer}
+    />
   );
 }
 
 function OpenEntryDrawer({ drawer }: { drawer: Extract<DrawerState, { open: true }> }) {
   const editing = drawer.mode === "edit";
+  const categoryId = drawer.mode === "create" ? drawer.categoryId : undefined;
   const defaults = useDrawerDefaults();
   const entryQuery = useEntry(editing ? drawer.entryId : undefined);
-  const draft = useDrawerDraft(defaults.meId ? draftKey(defaults.meId, drawer.mode, drawer.entryId) : null);
+  const draft = useDrawerDraft(
+    defaults.meId ? draftKey(defaults.meId, drawer.mode, drawer.entryId, categoryId) : null,
+  );
 
   const [form, setForm] = useState<EntryForm | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -73,9 +79,13 @@ function OpenEntryDrawer({ drawer }: { drawer: Extract<DrawerState, { open: true
       setForm(restored);
       setDirty(true);
     } else {
-      setForm(editing && entry ? formFromEntry(entry) : defaults.newForm(drawer.kind));
+      setForm(
+        editing && entry
+          ? formFromEntry(entry)
+          : { ...defaults.newForm(drawer.kind), categoryId: categoryId ?? "" },
+      );
     }
-  }, [form, canStart, draft, editing, entry, defaults, drawer.kind]);
+  }, [form, canStart, draft, editing, entry, defaults, drawer.kind, categoryId]);
 
   useEffect(() => {
     if (form && dirty) draft.save(form);

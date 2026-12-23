@@ -4,7 +4,7 @@ export type EntryKind = "expense" | "income" | "transfer";
 
 export type DrawerState =
   | { open: false; mode: "create"; kind: EntryKind; entryId?: undefined }
-  | { open: true; mode: "create"; kind: EntryKind; entryId?: undefined }
+  | { open: true; mode: "create"; kind: EntryKind; entryId?: undefined; categoryId?: string }
   | { open: true; mode: "edit"; kind: EntryKind; entryId: string };
 
 const CLOSED: DrawerState = { open: false, mode: "create", kind: "expense" };
@@ -26,8 +26,8 @@ function subscribe(listener: () => void) {
 export const drawerStore = {
   get: (): DrawerState => state,
   subscribe,
-  openCreate(kind: EntryKind = "expense") {
-    set({ open: true, mode: "create", kind });
+  openCreate(kind: EntryKind = "expense", categoryId?: string) {
+    set({ open: true, mode: "create", kind, categoryId });
   },
   /** The drawer loads the entry and corrects `kind` once it knows it. */
   openEdit(entryId: string, kind: EntryKind = "expense") {

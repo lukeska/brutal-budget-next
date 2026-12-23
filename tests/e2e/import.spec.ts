@@ -65,7 +65,17 @@ test("a CSV imports into the month view, and uploading it again adds nothing", a
   if (test.info().project.name === "mobile") {
     await page.setViewportSize({ width: 320, height: 720 });
     const breakdown = page.getByRole("region", { name: "Expenses by category" });
-    await breakdown.getByRole("button", { name: new RegExp(category) }).click();
+    const categoryRow = breakdown.getByRole("button", { name: new RegExp(`^${category}`) });
+    await breakdown.getByRole("button", { name: `Add expense in ${category}`, exact: true }).tap();
+    const drawer = page.getByRole("dialog", { name: "New expense" });
+    const allCategories = drawer.getByRole("list", { name: "All categories" });
+    await expect(allCategories.getByRole("button", { name: category, exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(categoryRow).toHaveAttribute("aria-expanded", "false");
+    await categoryRow.tap();
     const label = breakdown.getByText(subcategory, { exact: true });
     await expect(label).toBeVisible();
     await expect(label).toHaveCSS("text-overflow", "ellipsis");
@@ -79,6 +89,13 @@ test("a CSV imports into the month view, and uploading it again adds nothing", a
       textWidth: node.scrollWidth,
     }));
     expect(labelWidths.textWidth).toBeGreaterThan(labelWidths.width);
+    await breakdown.getByRole("button", { name: `Add expense in ${subcategory}`, exact: true }).tap();
+    await expect(allCategories.getByRole("button", { name: subcategory, exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await drawer.getByRole("button", { name: "Close" }).click();
+    await expect(categoryRow).toHaveAttribute("aria-expanded", "true");
   }
   const entries: { notes: string | null }[] = await (
     await page.request.get(`/api/entries?month=${date.slice(0, 7)}`)

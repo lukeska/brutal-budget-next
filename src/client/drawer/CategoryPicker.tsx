@@ -89,7 +89,7 @@ function CategoryRow({
 }
 
 /**
- * Category is required and never preselected. The partner's most used categories sit on top as
+ * Category is required. The partner's most used categories sit on top as
  * one-tap chips; below them the full list, subcategories indented under their parent.
  */
 export function CategoryPicker({ type, value, onChange, topIds, error }: CategoryPickerProps) {

@@ -3,8 +3,14 @@ import type { EntryForm } from "./form";
 
 const PREFIX = "bb:entry-draft";
 
-export function draftKey(userId: string, mode: "create" | "edit", entryId?: string): string {
-  return mode === "edit" ? `${PREFIX}:${userId}:edit:${entryId}` : `${PREFIX}:${userId}:create`;
+export function draftKey(
+  userId: string,
+  mode: "create" | "edit",
+  entryId?: string,
+  categoryId?: string,
+): string {
+  if (mode === "edit") return `${PREFIX}:${userId}:edit:${entryId}`;
+  return categoryId ? `${PREFIX}:${userId}:create:category:${categoryId}` : `${PREFIX}:${userId}:create`;
 }
 
 export interface DrawerDraft {

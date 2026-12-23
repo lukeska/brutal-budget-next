@@ -31,6 +31,7 @@ import { Button } from "../components/ui/button";
 import { Money } from "../components/ui/money";
 import { Page } from "../components/ui/page";
 import { openCreate } from "../drawer/store";
+import { activeCategories, useCategories } from "../features/categories/api";
 import { type DisplayCurrency, useDisplayCurrency, useHeaderCurrency } from "../features/display-currency";
 import { useDeleteEntry } from "../features/entries/api";
 import { currentMonth, shiftMonth, useMonth, useMonthSummaries } from "../features/month/api";
@@ -831,6 +832,13 @@ function Breakdown({
   display: DisplayCurrency;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const { data: expenseCategories } = useCategories("expense");
+  const activeExpenseIds = new Set(
+    activeCategories(expenseCategories ?? []).flatMap((category) => [
+      category.id,
+      ...category.children.map((child) => child.id),
+    ]),
+  );
   const toggle = (id: string) =>
     setOpen((s) => {
       const next = new Set(s);
@@ -854,9 +862,10 @@ function Breakdown({
           {categories.map((cat) => {
             const expandable = cat.children.length > 0;
             const expanded = open.has(cat.id);
+            const expenseCategoryId = (id: string) =>
+              cat.type === "expense" && activeExpenseIds.has(id) ? id : undefined;
             const line = (
               <>
-                <CategoryIcon icon={cat.icon} colour={cat.colour} />
                 <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="min-w-0 truncate font-medium" title={cat.name}>
@@ -890,18 +899,26 @@ function Breakdown({
             );
             return (
               <li key={cat.id}>
-                {expandable ? (
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    onClick={() => toggle(cat.id)}
-                    className="flex w-full items-center gap-2 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-muted/60 sm:gap-3"
-                  >
-                    {line}
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2 px-2 py-2.5 sm:gap-3">{line}</div>
-                )}
+                <div className="flex items-center gap-2 rounded-xl px-2 sm:gap-3">
+                  <BreakdownIcon
+                    icon={cat.icon}
+                    colour={cat.colour}
+                    name={cat.name}
+                    expenseCategoryId={expenseCategoryId(cat.id)}
+                  />
+                  {expandable ? (
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => toggle(cat.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-2.5 text-left transition-colors hover:bg-muted/60 sm:gap-3"
+                    >
+                      {line}
+                    </button>
+                  ) : (
+                    <div className="flex min-w-0 flex-1 items-center gap-2 py-2.5 sm:gap-3">{line}</div>
+                  )}
+                </div>
                 {expandable && expanded && (
                   <ul className="mr-2 mb-2 ml-6 flex flex-col rounded-xl bg-muted/40 px-2 py-1">
                     {cat.children.map((sub) => (
@@ -913,6 +930,7 @@ function Breakdown({
                         minor={sub.totalMinor}
                         parentMinor={cat.totalMinor}
                         display={display}
+                        expenseCategoryId={expenseCategoryId(sub.id)}
                       />
                     ))}
                     {cat.ownMinor !== 0 && (
@@ -923,6 +941,8 @@ function Breakdown({
                         minor={cat.ownMinor}
                         parentMinor={cat.totalMinor}
                         display={display}
+                        expenseCategoryId={expenseCategoryId(cat.id)}
+                        expenseCategoryName={cat.name}
                       />
                     )}
                   </ul>
@@ -936,6 +956,40 @@ function Breakdown({
   );
 }
 
+function BreakdownIcon({
+  icon,
+  colour,
+  name,
+  size,
+  expenseCategoryId,
+  actionLabel,
+}: {
+  icon: string;
+  colour: string;
+  name: string;
+  size?: "sm";
+  expenseCategoryId?: string;
+  actionLabel?: string;
+}) {
+  const badge = <CategoryIcon icon={icon} colour={colour} size={size} />;
+  if (!expenseCategoryId) return badge;
+  const label = actionLabel ?? `Add expense in ${name}`;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => openCreate("expense", expenseCategoryId)}
+      className={cn(
+        "-mx-1 flex min-h-11 shrink-0 items-center rounded-full px-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        size === "sm" && "-mx-2 px-2",
+      )}
+    >
+      {badge}
+    </button>
+  );
+}
+
 function SubLine({
   name,
   icon,
@@ -943,6 +997,8 @@ function SubLine({
   minor,
   parentMinor,
   display,
+  expenseCategoryId,
+  expenseCategoryName,
 }: {
   name: string;
   icon: string;
@@ -950,10 +1006,19 @@ function SubLine({
   minor: number;
   parentMinor: number;
   display: DisplayCurrency;
+  expenseCategoryId?: string;
+  expenseCategoryName?: string;
 }) {
   return (
     <li className="flex items-center gap-2 py-1.5 text-sm sm:gap-3">
-      <CategoryIcon icon={icon} colour={colour} size="sm" />
+      <BreakdownIcon
+        icon={icon}
+        colour={colour}
+        name={name}
+        size="sm"
+        expenseCategoryId={expenseCategoryId}
+        actionLabel={expenseCategoryName ? `Add expense directly to ${expenseCategoryName}` : undefined}
+      />
       <span className="min-w-0 flex-1 truncate text-muted-foreground" title={name}>
         {name}
       </span>
