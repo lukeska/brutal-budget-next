@@ -35,7 +35,7 @@ export const entriesRoutes = new Hono<AppEnv>()
     return c.json(entry);
   })
   .patch("/entries/:id", validate("json", entryPatchSchema), async (c) => {
-    return c.json(await updateEntry(c.env.DB, c.req.param("id"), c.req.valid("json")));
+    return c.json(await updateEntry(c.env.DB, c.req.param("id"), c.req.valid("json"), c.var.user.id));
   })
   .delete("/entries/:id", validate("query", entryDeleteQuerySchema), async (c) => {
     await deleteEntry(c.env.DB, c.req.param("id"), c.req.valid("query").version);

@@ -1,7 +1,7 @@
 import { type CurrencyCode, exponentOf, formatWholeMinor } from "@shared/money";
 import type { StatsCategory, StatsResponse } from "@shared/schemas/stats";
 import { IconChevronLeft, IconChevronRight, IconClockHour4, IconTable } from "@tabler/icons-react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useState } from "react";
 import {
   Bar,
@@ -16,7 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { EmptyState } from "@/components/EmptyState";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   type ChartConfig,
@@ -32,10 +32,22 @@ import { Page } from "@/components/ui/page";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useMe } from "../../features/auth/use-me";
 import { type DisplayCurrency, useDisplayCurrency, useHeaderCurrency } from "../../features/display-currency";
+import { PayrollSummary } from "../../features/payslips/PayrollSummary";
 import { useStats } from "../../features/stats/api";
 
 export const Route = createFileRoute("/statistics/")({
+  validateSearch: (search: Record<string, unknown>): { view?: "payroll"; year?: number } => ({
+    view: search.view === "payroll" ? "payroll" : undefined,
+    year:
+      typeof search.year === "number" &&
+      Number.isInteger(search.year) &&
+      search.year >= 1000 &&
+      search.year <= 9999
+        ? search.year
+        : undefined,
+  }),
   component: StatisticsPage,
 });
 
@@ -67,42 +79,83 @@ function compact(minor: number, currency: CurrencyCode): string {
 }
 
 function StatisticsPage() {
-  const [year, setYear] = useState(() => new Date().getFullYear());
-  const { data, isPending, isError } = useStats(year);
-  const statsDisplay = useDisplayCurrency(data);
-  const display = useHeaderCurrency() ?? statsDisplay;
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const year = search.year ?? new Date().getFullYear();
+  const payroll = search.view === "payroll";
+  const ownerId = useMe().data?.id;
+  const setYear = (next: number) => void navigate({ search: { ...search, year: next }, replace: true });
 
   const stepper = (
     <div className="flex items-center gap-1 self-start rounded-4xl bg-muted p-1">
-      <Button variant="ghost" size="icon" aria-label="Previous year" onClick={() => setYear((y) => y - 1)}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Previous year"
+        disabled={year <= 1000}
+        onClick={() => setYear(year - 1)}
+      >
         <IconChevronLeft aria-hidden size={20} />
       </Button>
       <span className="min-w-16 text-center font-numbers text-lg font-semibold" aria-live="polite">
         {year}
       </span>
-      <Button variant="ghost" size="icon" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Next year"
+        disabled={year >= 9999}
+        onClick={() => setYear(year + 1)}
+      >
         <IconChevronRight aria-hidden size={20} />
       </Button>
     </div>
   );
   return (
     <Page title="Statistics" stepper={stepper}>
-      {isPending ? (
-        <div className="flex flex-col gap-6">
-          <span className="sr-only">Loading…</span>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Skeleton className="h-28 rounded-2xl" />
-            <Skeleton className="h-28 rounded-2xl" />
-            <Skeleton className="h-28 rounded-2xl" />
-          </div>
-          <Skeleton className="h-96 rounded-2xl" />
-        </div>
-      ) : isError || !data ? (
-        <EmptyState title="Statistics couldn't load">Check your connection and try again.</EmptyState>
+      <nav aria-label="Statistics view" className="mb-4 flex gap-2">
+        <Link
+          to="/statistics"
+          search={{ year: search.year }}
+          className={buttonVariants({ variant: payroll ? "outline" : "secondary" })}
+        >
+          Budget
+        </Link>
+        <Link
+          to="/statistics"
+          search={{ view: "payroll", year: search.year }}
+          className={buttonVariants({ variant: payroll ? "secondary" : "outline" })}
+        >
+          Payroll
+        </Link>
+      </nav>
+      {payroll ? (
+        ownerId && <PayrollSummary key={ownerId} ownerId={ownerId} year={year} />
       ) : (
-        <YearStats data={data} display={display} />
+        <BudgetStatistics year={year} />
       )}
     </Page>
+  );
+}
+
+function BudgetStatistics({ year }: { year: number }) {
+  const { data, isPending, isError } = useStats(year);
+  const statsDisplay = useDisplayCurrency(data);
+  const display = useHeaderCurrency() ?? statsDisplay;
+  return isPending ? (
+    <div className="flex flex-col gap-6">
+      <span className="sr-only">Loading…</span>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Skeleton className="h-28 rounded-2xl" />
+        <Skeleton className="h-28 rounded-2xl" />
+        <Skeleton className="h-28 rounded-2xl" />
+      </div>
+      <Skeleton className="h-96 rounded-2xl" />
+    </div>
+  ) : isError || !data ? (
+    <EmptyState title="Statistics couldn't load">Check your connection and try again.</EmptyState>
+  ) : (
+    <YearStats data={data} display={display} />
   );
 }
 

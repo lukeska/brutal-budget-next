@@ -225,6 +225,46 @@ export const entries = sqliteTable(
   ],
 );
 
+export const payslips = sqliteTable(
+  "payslips",
+  {
+    id: text("id").primaryKey().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    entryId: text("entry_id")
+      .unique()
+      .references(() => entries.id, { onDelete: "set null" }),
+    fingerprint: text("fingerprint").notNull(),
+    identity: text("identity").notNull(),
+    periodStart: text("period_start").notNull(),
+    periodEnd: text("period_end").notNull(),
+    payDate: text("pay_date").notNull(),
+    currency: text("currency").notNull().default("DKK"),
+    netMinor: integer("net_minor").notNull(),
+  },
+  (t) => [
+    uniqueIndex("payslips_owner_fingerprint").on(t.userId, t.fingerprint),
+    index("payslips_owner_pay_date").on(t.userId, t.payDate),
+    index("payslips_owner_period").on(t.userId, t.periodStart, t.periodEnd),
+    check("payslips_dkk", sql`${t.currency} = 'DKK'`),
+    check("payslips_positive_net", sql`${t.netMinor} > 0`),
+  ],
+);
+
+export const payslipLines = sqliteTable(
+  "payslip_lines",
+  {
+    payslipId: text("payslip_id")
+      .notNull()
+      .references(() => payslips.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    code: text("code").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.payslipId, t.position] })],
+);
+
 export const reconciliations = sqliteTable(
   "reconciliations",
   {

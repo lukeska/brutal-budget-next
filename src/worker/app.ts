@@ -8,6 +8,7 @@ import { categoriesRoutes } from "./routes/categories";
 import { entriesRoutes } from "./routes/entries";
 import { importRoutes } from "./routes/import";
 import { monthRoutes } from "./routes/month";
+import { payslipRoutes } from "./routes/payslips";
 import { projectsRoutes } from "./routes/projects";
 import { ratesRoutes } from "./routes/rates";
 import { receiptsRoutes } from "./routes/receipts";
@@ -72,6 +73,9 @@ export function createApp() {
   app.use("/receipts", requireSession);
   app.use("/receipts/*", requireSession);
   app.route("/", receiptsRoutes);
+  app.use("/payslips", requireSession);
+  app.use("/payslips/*", requireSession);
+  app.route("/", payslipRoutes);
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
 

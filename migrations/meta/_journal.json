@@ -15,6 +15,13 @@
       "when": 1797780872187,
       "tag": "0001_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798015973308,
+      "tag": "0002_payslips",
+      "breakpoints": true
     }
   ]
 }

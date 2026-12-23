@@ -1,0 +1,36 @@
+import { depositLink, depositSearch, payslipSaveSchema } from "@shared/schemas/payslip";
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AppEnv } from "../lib/env";
+import { validate } from "../lib/validate";
+import { changeDeposit, findDeposits, getPayslip, listPayslips, savePayslip } from "../services/payslips";
+
+const id = z.object({ id: z.uuid() });
+
+export const payslipRoutes = new Hono<AppEnv>()
+  .get("/payslips", validate("query", z.object({ year: z.string().regex(/^\d{4}$/) })), async (c) =>
+    c.json(await listPayslips(c.env.DB, c.var.user.id, c.req.valid("query").year)),
+  )
+  .post("/payslips/deposits", validate("json", depositSearch), async (c) => {
+    const { payDate, netMinor } = c.req.valid("json");
+    return c.json(await findDeposits(c.env.DB, c.var.user.id, payDate, netMinor));
+  })
+  .post("/payslips", validate("json", payslipSaveSchema), async (c) => {
+    const { slip, replay } = await savePayslip(c.env.DB, c.var.user.id, c.req.valid("json"));
+    return c.json(slip, replay ? 200 : 201);
+  })
+  .get("/payslips/:id", validate("param", id), async (c) =>
+    c.json(await getPayslip(c.env.DB, c.var.user.id, c.req.valid("param").id)),
+  )
+  .patch("/payslips/:id/deposit", validate("param", id), validate("json", depositLink), async (c) =>
+    c.json(await changeDeposit(c.env.DB, c.var.user.id, c.req.valid("param").id, c.req.valid("json"))),
+  )
+  .delete("/payslips/:id/deposit", validate("param", id), async (c) =>
+    c.json(await changeDeposit(c.env.DB, c.var.user.id, c.req.valid("param").id, null)),
+  )
+  .delete("/payslips/:id", validate("param", id), async (c) => {
+    await c.env.DB.prepare("DELETE FROM payslips WHERE id = ? AND user_id = ?")
+      .bind(c.req.valid("param").id, c.var.user.id)
+      .run();
+    return c.body(null, 204);
+  });

@@ -441,6 +441,20 @@ export async function createEntry(
   return { status: 201, entry: toEntry(row) };
 }
 
+export async function preparePayslipIncome(
+  d1: D1Database,
+  userId: string,
+  input: Extract<EntryCreate, { kind: "income" }>,
+) {
+  const draft = draftFromCreate(input, userId);
+  const refs = await loadRefs(d1, refsWanted(draft));
+  if (refs.accounts.get(input.accountId)?.currency !== "DKK") {
+    throw invalid([{ path: ["accountId"], message: "Choose an active DKK account" }]);
+  }
+  const values = resolve(draft, refs, new Set<Target>(["accountId", "categoryId"]));
+  return entryInsert(d1, input.id, values, refs, await baseValueFor(d1, values, refs), nowIso());
+}
+
 function entryInsert(
   d1: D1Database,
   id: string,
@@ -600,7 +614,12 @@ function draftFromPatch(existing: EntryRow, patch: EntryPatch, refs: Refs, issue
 }
 
 /** Applies an edit when `patch.version` still matches; otherwise 409 with the current row. */
-export async function updateEntry(d1: D1Database, id: string, patch: EntryPatch): Promise<Entry> {
+export async function updateEntry(
+  d1: D1Database,
+  id: string,
+  patch: EntryPatch,
+  actorId: string,
+): Promise<Entry> {
   const existing = await readRow(d1, id);
   if (!existing) throw new HttpError(404, "not_found");
   if (existing.kind === "adjustment") throw ADJUSTMENT_LOCKED;
@@ -647,7 +666,11 @@ export async function updateEntry(d1: D1Database, id: string, patch: EntryPatch)
          to_account_id = ?5, to_amount_minor = ?6, orig_currency = ?7, orig_amount_minor = ?8,
          base_amount_minor = ?9, fx_state = ?10, rate_scaled = ?11, rate_date = ?12, category_id = ?13,
          project_id = ?14, notes = ?15, version = version + 1, updated_at = ?16
-       WHERE id = ?17 AND version = ?18 AND kind <> 'adjustment' AND ${CURRENCIES_UNCHANGED_FOR_UPDATE}`,
+       WHERE id = ?17 AND version = ?18 AND kind <> 'adjustment' AND ${CURRENCIES_UNCHANGED_FOR_UPDATE}
+       AND NOT EXISTS (SELECT 1 FROM payslips p WHERE p.entry_id = entries.id AND (
+         p.user_id <> ?2 OR p.net_minor <> ?4 OR ?19 <> 'DKK'
+         OR COALESCE(?7, 'DKK') <> 'DKK' OR COALESCE(?8, ?4) <> p.net_minor
+       ))`,
     )
     .bind(
       values.date,
@@ -676,7 +699,19 @@ export async function updateEntry(d1: D1Database, id: string, patch: EntryPatch)
   const current = await readRow(d1, id);
   if (!current) throw new HttpError(404, "not_found");
   if (meta.changes === 0) {
-    if (current.version === patch.version) throw ACCOUNT_CURRENCY_CHANGED;
+    if (current.version === patch.version) {
+      const link = await d1
+        .prepare("SELECT user_id FROM payslips WHERE entry_id = ?")
+        .bind(id)
+        .first<{ user_id: string }>();
+      if (link?.user_id === actorId) {
+        throw new HttpError(409, "payslip_deposit_locked", {
+          message: "Unlink the payslip before changing this deposit's amount, currency, or owner",
+        });
+      }
+      if (link) throw conflict(current);
+      throw ACCOUNT_CURRENCY_CHANGED;
+    }
     throw conflict(current);
   }
   return toEntry(current);

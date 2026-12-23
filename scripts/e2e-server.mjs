@@ -23,9 +23,9 @@ execSync("npx vite build", { stdio: "inherit", env });
 execSync(`npx wrangler d1 migrations apply DB --local --persist-to ${persist}`, { stdio: "inherit", env });
 
 const child = spawn(
-  "npx",
+  process.execPath,
   [
-    "wrangler",
+    "node_modules/wrangler/bin/wrangler.js",
     "dev",
     "--local",
     "--port",
