@@ -62,7 +62,7 @@ export function normalizeLine({ code, amount, paid }: ReviewLine) {
   return { code, amountMinor: nonCash || paid === (code === "gross") ? minor : -minor };
 }
 
-export function parseDanlon(items: PositionedText[]): PayslipPreview {
+function groupRows(items: PositionedText[]) {
   const rows: PositionedText[][] = [];
   for (const item of [...items].sort((a, b) => b.y - a.y)) {
     if (!item.text.trim()) continue;
@@ -71,6 +71,11 @@ export function parseDanlon(items: PositionedText[]): PayslipPreview {
     else rows.push([item]);
   }
   for (const row of rows) row.sort((a, b) => a.x - b.x);
+  return rows;
+}
+
+export function parseDanlon(items: PositionedText[]): PayslipPreview {
+  const rows = groupRows(items);
   const text = rows.map((row) => row.map((item) => item.text).join(" "));
   if (!text.some((row) => /danløn/i.test(row))) throw new Error("Choose a text-based Danløn payslip PDF.");
 
@@ -138,6 +143,117 @@ export function parseDanlon(items: PositionedText[]): PayslipPreview {
   throw new Error("The Danløn payment table is incomplete. Check that the PDF includes net pay.");
 }
 
+// This layout emits individual glyphs for amounts and sometimes draws headings more than once.
+function joinFragments(row: PositionedText[]): PositionedText[] {
+  const joined: PositionedText[] = [];
+  const seen = new Set<string>();
+  for (const { text, x, width } of row) {
+    const key = `${x}:${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const last = joined.at(-1);
+    if (last && x - (last.x + last.width) < 3.5) {
+      last.text += text;
+      last.width = Math.max(last.width, x + width - last.x);
+    } else {
+      joined.push({ text, x, width, y: row[0]?.y ?? 0 });
+    }
+  }
+  return joined;
+}
+
+const ENGLISH_MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+function englishCode(label: string): PayrollCode | "" {
+  if (
+    /^(salary\b|research fellows\/candidates\/research\b|pensionable salary supplement\b|state pension contribution\b)/i.test(
+      label,
+    )
+  )
+    return "gross";
+  if (/^labou?r market contributions?\b/i.test(label)) return "am_bidrag";
+  if (/^a-tax\b/i.test(label)) return "a_skat";
+  if (/^atp,? employee contributions?\b/i.test(label)) return "employee_atp";
+  if (/^pension contribution\b/i.test(label)) return "employee_pension";
+  return "";
+}
+
+/** Reads the current payment table. Later pension pages repeat contributions from this table. */
+export function parsePayslipPage(items: PositionedText[]): PayslipPreview {
+  const rows = groupRows(items).map(joinFragments);
+  const text = rows.map((row) => row.map((item) => item.text).join(" "));
+  const header = rows.findIndex((row) =>
+    ["Salary type", "(+)Amount", "(-)Amount"].every((label) => row.some((item) => item.text === label)),
+  );
+  const netIndex = text.findIndex((line) => /^net salary available\b/i.test(line));
+  if (header < 0 || netIndex < 0) return parseDanlon(items);
+
+  const [, day, month, year] = /\b(\d{2})\/(\d{2})\/(\d{4})\b/.exec(text[netIndex] ?? "") ?? [];
+  const payDate = `${year}-${month}-${day}`;
+  const [, monthName, periodYear] =
+    text
+      .slice(header + 1)
+      .map((line) => /^re\.\s+([a-z]+)\s+(\d{4})\s*$/i.exec(line))
+      .find(Boolean) ?? [];
+  const periodMonth = ENGLISH_MONTHS.indexOf(monthName?.toLowerCase() ?? "") + 1;
+  const monthText = String(periodMonth).padStart(2, "0");
+  const periodStart = `${periodYear}-${monthText}-01`;
+  if (!isoDate.safeParse(payDate).success || !isoDate.safeParse(periodStart).success) {
+    throw new Error("The pay period or payment date could not be read from this payslip.");
+  }
+  const daysInMonth = new Date(Date.UTC(Number(periodYear), periodMonth, 0)).getUTCDate();
+  const periodEnd = `${periodYear}-${monthText}-${daysInMonth}`;
+  const net =
+    rows[netIndex]
+      ?.at(-1)
+      ?.text.replace(/\s*dkk$/i, "")
+      .trim() ?? "";
+  const salary = rows[header]?.find((item) => item.text === "Salary type");
+  const paid = rows[header]?.find((item) => item.text === "(+)Amount");
+  const deducted = rows[header]?.find((item) => item.text === "(-)Amount");
+  if (!salary || !paid || !deducted || danishMinor(net) === undefined) {
+    throw new Error("The payment table or net salary could not be read from this payslip.");
+  }
+
+  const lines: ReviewLine[] = [];
+  for (const row of rows.slice(header + 1)) {
+    if (/^total$/i.test(row[0]?.text ?? "")) {
+      if (lines.length > 0) return { periodStart, periodEnd, payDate, net, lines };
+      break;
+    }
+    const label = row
+      .filter((item) => item.x >= salary.x - 2 && item.x < paid.x && item.x + item.width < paid.x)
+      .filter((item) => danishMinor(item.text) === undefined)
+      .map((item) => item.text)
+      .join(" ")
+      .trim();
+    for (const item of row) {
+      const right = item.x + item.width;
+      if (right < paid.x || danishMinor(item.text) === undefined) continue;
+      lines.push({
+        label: label || "Unlabelled amount",
+        code: englishCode(label),
+        amount: item.text,
+        paid: right < deducted.x,
+      });
+    }
+  }
+  throw new Error("The payment table is incomplete. Check that the PDF includes the salary totals.");
+}
+
 export async function previewPayslip(file: File) {
   if (file.size > 10 * 1024 * 1024) throw new Error("Choose a PDF smaller than 10 MB.");
   const bytes = await file.arrayBuffer();
@@ -172,7 +288,7 @@ export async function previewPayslip(file: File) {
           : [],
       );
       try {
-        candidates.push(parseDanlon(positioned));
+        candidates.push(parsePayslipPage(positioned));
       } catch (error) {
         parseError ??= error;
       }

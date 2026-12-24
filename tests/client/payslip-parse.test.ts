@@ -5,6 +5,7 @@ import {
   normalizeLine,
   type PositionedText,
   parseDanlon,
+  parsePayslipPage,
 } from "../../src/client/features/import/payslip-pdf";
 
 const text = (value: string, x: number, y: number, width = value.length * 5): PositionedText => ({
@@ -77,4 +78,52 @@ it("keeps a tax refund in A-skat while adding it to take-home pay", () => {
   const refund = normalizeLine(parsed.lines.at(-1)!);
   expect(refund).toEqual({ code: "a_skat", amountMinor: -50000 });
   expect(payrollNet(parsed.lines.map((line) => normalizeLine(line)!))).toBe(3159400);
+});
+
+it("reconciles an English salary table with split glyphs and repeated withholding rows", () => {
+  const parsed = parsePayslipPage([
+    text("Net salary available", 30, 661, 93),
+    text("27/02/2028", 150, 661),
+    ...Array.from("7.809,00dkk", (glyph, index) => text(glyph, 485 + index * 5, 661)),
+    text("Salary type", 50, 609),
+    text("(+)Amount", 425, 609),
+    text("(-)Amount", 495, 609),
+    text("Re. February", 50, 579),
+    text("2028", 131, 579),
+    text("Salary", 50, 569),
+    text("10.000,00", 428, 569),
+    text("State pension contribution", 50, 560),
+    text("300,00", 441, 560),
+    text("Pension contribution, section 19A", 50, 550),
+    text("600,00", 510, 550),
+    text("ATP, employee contributions", 50, 540),
+    text("99,00", 515, 540),
+    text("Labour market contributions", 50, 530),
+    text("792,00", 510, 530),
+    text("A-tax (withholding tax)", 50, 520),
+    text("800,00", 510, 520),
+    text("A-tax (withholding tax)", 50, 510),
+    text("200,00", 510, 510),
+    text("Total", 50, 450),
+    text("10.300,00", 428, 450),
+    text("2.491,00", 500, 450),
+    text("Employers pension contribution", 50, 400),
+    text("300,00", 510, 400),
+  ]);
+  expect(parsed).toMatchObject({
+    periodStart: "2028-02-01",
+    periodEnd: "2028-02-29",
+    payDate: "2028-02-27",
+    net: "7.809,00",
+  });
+  expect(parsed.lines.map(({ code }) => code)).toEqual([
+    "gross",
+    "gross",
+    "employee_pension",
+    "employee_atp",
+    "am_bidrag",
+    "a_skat",
+    "a_skat",
+  ]);
+  expect(payrollNet(parsed.lines.map((line) => normalizeLine(line)!))).toBe(780900);
 });

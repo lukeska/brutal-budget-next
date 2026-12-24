@@ -68,7 +68,7 @@ export function PayslipImport({ ownerId, onSaved }: { ownerId: string; onSaved: 
   ) : (
     <section className="space-y-4 rounded-2xl border bg-card p-4 sm:p-6">
       <p className="text-sm text-muted-foreground">
-        Choose a Danløn PDF. The original file stays on this device.
+        Choose a text-based Danish payslip PDF. The original file stays on this device.
       </p>
       <label className="block space-y-2" htmlFor="payslip-pdf">
         <span className="text-sm font-medium">Payslip PDF</span>
